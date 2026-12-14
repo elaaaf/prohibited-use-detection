@@ -120,7 +120,7 @@ def main():
     t0 = time.time()
     llm = LLM(model=cfg["hf_id"], trust_remote_code=True, seed=common["seed"],
               max_model_len=cfg.get("max_model_len", common["max_model_len"]),
-              gpu_memory_utilization=common["gpu_memory_utilization"])
+              gpu_memory_utilization=common["gpu_memory_utilization"], max_num_seqs=1)
     kwargs = {"use_tqdm": False}
     if cfg.get("chat_template_kwargs"):
         kwargs["chat_template_kwargs"] = cfg["chat_template_kwargs"]
