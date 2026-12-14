@@ -65,11 +65,10 @@ h3 { font-size: 16px; font-weight: 500; margin: 0; }
 .menu-list a:hover { background: var(--teal-soft); }
 
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.grid3 > .wide { grid-column: 1 / -1; }                   /* the AI summary: one full-width row */
 @media (max-width: 1150px) {
   .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid3 > :last-child { grid-column: 1 / -1; }          /* the AI summary takes the full width */
 }
 @media (max-width: 620px) {
   .grid4, .grid3 { grid-template-columns: 1fr; }
@@ -99,6 +98,11 @@ h3 { font-size: 16px; font-weight: 500; margin: 0; }
   background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.28) 0 3px, transparent 3px 7px); }
 
 .summary { font-size: 13.5px; line-height: 1.6; color: #333; }
+/* the summary's sections sit side by side, so the card stays short */
+.sum-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 22px; }
+.sum-sec { background: var(--panel); border-radius: 14px; padding: 14px 16px; }
+.sum-sec h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--teal-dark); }
+.sum-sec p:last-child, .sum-sec ul:last-child { margin-bottom: 0; }
 .summary p { margin: 0 0 10px; }
 .summary ul { margin: 0 0 10px; padding-left: 18px; }
 .summary strong { font-weight: 600; color: var(--ink); }
