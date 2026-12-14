@@ -284,10 +284,10 @@ function renderReview() {
   if (!empty) renderItem();
 }
 
-// the reviewer's value when they changed it (the model's value crossed out beside it), else the model's
+// the reviewer's value when they changed it, else the model's
 function final(i, key, show) {
   const r = i.review; const mine = r && r[key] !== undefined && r[key] !== "" && String(r[key]) !== String(i[key]);
-  return mine ? `<s class="was">${esc(show(i[key]))}</s> <span class="mine" title="Changed by the reviewer">${esc(show(r[key]))}</span>` : esc(show(i[key]));
+  return mine ? `<span title="Changed by the reviewer (the model said ${esc(show(i[key]))})">${esc(show(r[key]))}</span>` : esc(show(i[key]));
 }
 
 function renderQueue() {
