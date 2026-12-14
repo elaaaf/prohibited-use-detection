@@ -249,7 +249,11 @@ def _facts(folder, model, data_root, stamp):  # data_root is part of the cache k
 # ------------------------------------------------------------------ API
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return (STATIC / "index.html").read_text()
+    # add each file's change time to its address, so the browser never keeps an old copy after an update
+    html = (STATIC / "index.html").read_text()
+    for name in ("styles.css", "app.js"):
+        html = html.replace(f"/static/{name}\"", f"/static/{name}?v={int((STATIC / name).stat().st_mtime)}\"")
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/config")
