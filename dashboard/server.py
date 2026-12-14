@@ -26,6 +26,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from evaluation.dataset_facts import compute_facts  # noqa: E402
+from evaluation.dataset_info import dataset_root_for, read_info, write_info  # noqa: E402
 
 RESULTS = ROOT / "results"
 STATIC = Path(__file__).parent / "static"
@@ -175,7 +176,7 @@ def review_figures(folder, model):
     a = load_answers(folder, model)
     flagged = a[a["verdict"].isin(["violation", "note"])].copy()
     last = latest(load_decisions(folder), model).set_index("ID")
-    flagged["decision"] = flagged["ID"].map(last["decision"]).fillna("")
+    flagged["decision"] = flagged["ID"].map(last["decision"]).astype(object).fillna("")
     reviewed = flagged[flagged["decision"] != ""].copy()
     reviewed["agree"] = [agrees(v, d) for v, d in zip(reviewed["verdict"], reviewed["decision"])]
     lr = last.loc[last.index.intersection(reviewed["ID"])]
@@ -233,7 +234,7 @@ def _fmt(x):
 
 
 @lru_cache(maxsize=8)
-def _facts(folder, model, data_root, stamp):
+def _facts(folder, model, data_root, stamp):  # data_root is part of the cache key: a moved dataset is re-read
     d = RESULTS / folder
     items = pd.read_csv(items_path(d), dtype=str).fillna("")
     items = items.drop(columns=[c for c in ["label"] if c in items.columns])   # labels are never used
@@ -254,15 +255,53 @@ def index():
 @app.get("/api/config")
 def config():
     paths = load_yaml("paths.yaml")
-    folders = results_folders()
-    return {"folders": [{"name": f, "models": [{"key": k, **model_info().get(k, {"name": k, "type": ""})}
-                                               for k in available_models(RESULTS / f)]} for f in folders],
-            "lc_names": LC_NAMES, "dataset_root": paths.get("dataset_root", "")}
+    info = model_info()
+    out = []
+    for f in results_folders():
+        d = RESULTS / f
+        models = []
+        for k in available_models(d):
+            p = d / "predictions" / f"{k}.csv"
+            try:
+                v = pd.read_csv(p, usecols=lambda c: c == "verdict", dtype=str)["verdict"]
+                flagged = int(v.isin(["violation", "note"]).sum())
+            except Exception:
+                flagged = None
+            models.append({"key": k, **info.get(k, {"name": k, "type": ""}), "flagged": flagged})
+        try:
+            n_items = sum(1 for _ in pd.read_csv(items_path(d), usecols=["ID"], dtype=str)["ID"])
+        except Exception:
+            n_items = None
+        updated = max(p.stat().st_mtime for p in (d / "predictions").glob("*.csv"))
+        decisions = decisions_file(f)
+        root = dataset_root_for(d)
+        out.append({"name": f, "items": n_items, "root": root, "root_ok": Path(root).is_dir() if root else False, "updated": datetime.fromtimestamp(updated, timezone.utc).isoformat(),
+                    "reviewed": int(len(load_decisions(f).drop_duplicates(["ID", "model"]))) if decisions.exists() else 0,
+                    "has_summary": any(d.glob("summary_*.md")), "models": models})
+    return {"folders": out, "lc_names": LC_NAMES, "default_root": paths.get("dataset_root", "")}
+
+
+class RootChange(BaseModel):
+    folder: str
+    root: str
+
+
+@app.post("/api/dataset_root")
+def set_dataset_root(c: RootChange):
+    """Change where a dataset's images and videos are (when the dataset has moved)."""
+    d = folder_path(c.folder)
+    root = Path(c.root.strip()).expanduser()
+    if not root.is_absolute() or not root.is_dir():
+        raise HTTPException(400, f"folder not found on Ibex: {c.root}")
+    write_info(d, root=root.resolve())
+    _facts.cache_clear()
+    return {"ok": True, "root": str(root.resolve()), "info": read_info(d)}
 
 
 @app.get("/api/overview")
-def overview(folder: str, model: str, data_root: str = ""):
+def overview(folder: str, model: str):
     d = folder_path(folder)
+    data_root = dataset_root_for(d)
     p = d / "predictions" / f"{model}.csv"
     fig = review_figures(folder, model)
     summary_file = d / f"summary_{model}.md"
@@ -308,17 +347,17 @@ def _media_file(data_root, rel, kind):
 
 
 @app.get("/api/media")
-def media(data_root: str, file: str, type: str = "image"):
-    return FileResponse(_media_file(data_root, file, type))
+def media(folder: str, file: str, type: str = "image"):
+    return FileResponse(_media_file(dataset_root_for(folder_path(folder)), file, type))
 
 
 @app.get("/api/frames")
-def frames(data_root: str, file: str, n: int = Query(4, ge=1, le=8)):
+def frames(folder: str, file: str, n: int = Query(4, ge=1, le=8)):
     """A few frames of a video as JPEGs (base64), for files the browser cannot play."""
     import base64
 
     import cv2
-    p = _media_file(data_root, file, "video")
+    p = _media_file(dataset_root_for(folder_path(folder)), file, "video")
     cap = cv2.VideoCapture(str(p))
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     out = []
@@ -488,8 +527,8 @@ def report_pdf(folder: str, model: str):
 
 
 @app.get("/api/download/overview")
-def download_overview(folder: str, model: str, data_root: str = ""):
-    o = overview(folder, model, data_root)
+def download_overview(folder: str, model: str):
+    o = overview(folder, model)
     rows = [{"section": "Totals", "group": k, "value": o[k]} for k in
             ["items", "violations", "notes", "clear", "flagged", "to_review", "approved", "rejected", "errors"]]
     rows += [{"section": "Flags by category", "group": r["group"], "value": r["flagged"]} for r in o["flags_by_category"]]
