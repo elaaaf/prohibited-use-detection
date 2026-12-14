@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LC 2.7 Review dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -21,22 +21,23 @@
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17"/></svg>
     </button>
     <div class="rail-gap"></div>
-    <button class="rail-btn" id="open-settings" title="Settings">
+    <button class="rail-btn" id="open-settings" title="Dataset location">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
   </aside>
 
   <main class="main">
     <header class="topbar">
-      <div class="brand"><span class="brand-dot"></span>LC 2.7 Review</div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>LC 2.7 Review</div>
       <nav class="pills" aria-label="Pages">
         <button class="pill" data-view="overview">Overview</button>
         <button class="pill" data-view="review">Review queue</button>
       </nav>
-      <div class="pickers">
-        <label class="picker"><span>Dataset</span><select id="folder"></select></label>
-        <label class="picker"><span>Model</span><select id="model"></select></label>
-      </div>
+      <button class="data-btn" id="data-btn" title="Choose the dataset and model">
+        <span class="data-label">Data</span>
+        <span class="data-name" id="data-name"></span>
+        <span class="data-caret">▾</span>
+      </button>
     </header>
 
     <div id="error" class="banner hidden"></div>
@@ -71,15 +72,13 @@
 
       <div class="grid3">
         <div class="card">
-          <div class="card-head"><h3>Review status</h3></div>
-          <div class="status-wrap">
-            <div id="ov-donut" class="donut"></div>
-            <div id="ov-status-bars" class="bars"></div>
-          </div>
+          <div class="card-head"><h3>Flags by LC 2.7 category</h3><span class="mini mono" id="ov-cats-total"></span></div>
+          <div id="ov-cats" class="cols"></div>
         </div>
         <div class="card">
-          <div class="card-head"><h3>Flags by category</h3></div>
-          <div id="ov-cats" class="cols"></div>
+          <div class="card-head"><h3>Review status</h3><span class="mini mono" id="ov-status-total"></span></div>
+          <div id="ov-donut" class="stack"></div>
+          <div id="ov-status-bars" class="legend-list"></div>
         </div>
         <div class="card wide">
           <div class="card-head"><h3>AI summary</h3><span class="tag teal">AI</span></div>
@@ -160,7 +159,7 @@
 
           <div class="card">
             <div class="card-head">
-              <h3>Your review <span id="r-edited" class="tag violet hidden">edited</span></h3>
+              <h3>Your review <span id="r-edited" class="tag lime hidden">edited</span></h3>
               <span>
                 <button class="btn small" id="r-edit">Edit</button>
                 <button class="btn small hidden" id="r-reset">Reset</button>
@@ -194,12 +193,24 @@
   </main>
 </div>
 
+<!-- data chooser -->
+<div class="overlay hidden" id="chooser">
+  <div class="dialog wide-dialog">
+    <div class="card-head"><h3>Choose the data to review</h3><button class="round" id="ch-close" title="Close">×</button></div>
+    <p class="mini">Each dataset is a folder of results on Ibex. Pick one; if more than one model has checked it, pick the model too.</p>
+    <input id="ch-search" class="search" type="search" placeholder="Search datasets">
+    <div id="ch-list" class="ch-list"></div>
+  </div>
+</div>
+
 <!-- settings dialog -->
 <div class="overlay hidden" id="settings">
   <div class="dialog">
-    <h3>Settings</h3>
-    <label class="field"><span>Dataset folder (where the images and videos are)</span><input id="s-root" type="text"></label>
-    <p class="mini">Starts from <code>dataset_root</code> in configs/paths.yaml. Saved in this browser only.</p>
+    <h3>Dataset location</h3>
+    <p class="mini" id="s-for"></p>
+    <label class="field"><span>Folder on Ibex with this dataset's images/ and videos/</span><input id="s-root" type="text"></label>
+    <p class="mini">Change it if the dataset has moved. It is saved with this dataset (in its <code>dataset.yaml</code>), for everyone who opens it.</p>
+    <p class="mini missing hidden" id="s-err"></p>
     <div class="row-btns two">
       <button class="btn primary" id="s-save">Save</button>
       <button class="btn" id="s-cancel">Cancel</button>

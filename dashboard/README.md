@@ -30,12 +30,16 @@ To run it by hand instead: `python dashboard/server.py --port 8700`.
 ## Top bar
 
 - **Overview / Review queue**: switch pages (also the icons on the left).
-- **Dataset**: any folder under `results/` with `items.csv` and model answers.
-- **Model**: every model with answers in that folder, shown with its **name and type** from
-  `configs/models.yaml`. Nothing about the model is fixed in the code: add a model there,
-  run it, and it appears here.
-- **⚙ Settings** (bottom left): the dataset folder where images and videos are stored.
-  It starts from `dataset_root` in `configs/paths.yaml` and is remembered in your browser.
+- **Data** (top right): shows the open dataset and model; click it to choose another. The list
+  shows every results folder with its number of items, how many were flagged, how many are
+  reviewed, whether the AI summary is ready, and when it was last updated, with a search box.
+  If more than one model has checked a dataset, pick the model there; each model shows its
+  **name and type** from `configs/models.yaml`, so nothing about the model is fixed in the code.
+  The dashboard remembers your last choice.
+- **⚙ Dataset location** (bottom left): where the open dataset's images and videos are on
+  Ibex. Each dataset remembers its own location (saved by `evaluation/sample.py` in the
+  results folder's `dataset.yaml`). If a dataset moves, change it here and save; it is saved
+  for everyone. The Data list warns when a dataset's folder can't be found.
 
 ## Overview
 
@@ -88,6 +92,12 @@ between items.
 `results/<folder>/reviews/decisions.csv`, one row per decision; the latest row for an item
 counts. Columns: `ID, model, decision, model_lc_item, reviewed_lc_item, model_score,
 reviewed_score, model_reason, reviewed_reason, edited, comment, time_utc`.
+
+## Design
+
+KAUST colours: teal for actions and selection, orange for violations, rejections and the evidence
+highlight, yellow for notes, lime and warm grey for the rest. Polished with [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky
+(@heydamir), CC BY 4.0.
 
 ## Files
 

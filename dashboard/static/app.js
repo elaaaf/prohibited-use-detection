@@ -2,10 +2,12 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const COLORS = { teal: "#00A6AA", lime: "#CDCE00", yellow: "#F0B500", orange: "#F18F00", grey: "#80715D" };
-const CAT_COLORS = [COLORS.orange, COLORS.teal, COLORS.yellow, COLORS.lime, COLORS.grey, "#5FC4C6", "#F6BE66"];
+const NEUTRAL = { bar: "#DDD7CE", text: "#5C5245", muted: "#80715D", line: "#ECE8E2", ink: "#1F2A2E" };
+// KAUST colours in a fixed order, used for categories and summary sections
+const KAUST = [COLORS.teal, COLORS.orange, COLORS.yellow, COLORS.lime, COLORS.grey];
 
 const S = {
-  config: null, folder: "", model: "", view: "overview", dataRoot: "",
+  config: null, folder: "", model: "", view: "overview",
   items: [], list: [], pos: 0, currentId: null,
   filters: { status: "todo", verdict: "all", type: "all", cat: "all", score: 1, sort: "score-desc" },
   editing: false, draft: null, saving: false,
@@ -39,19 +41,15 @@ async function init() {
   try {
     S.config = await api("/api/config");
   } catch (e) { showError("Could not load the settings: " + e.message); return; }
-  S.dataRoot = localStorage.getItem("dataRoot") || S.config.dataset_root;
   if (!S.config.folders.length) {
     showError("No results found. Run the model first (slurm/run_model.sh), then reload this page.");
     return;
   }
-  const fsel = $("folder");
-  fsel.innerHTML = S.config.folders.map((f) => `<option>${esc(f.name)}</option>`).join("");
   S.folder = localStorage.getItem("folder");
   if (!S.config.folders.some((f) => f.name === S.folder)) S.folder = S.config.folders[0].name;
-  fsel.value = S.folder;
+  S.model = localStorage.getItem("model:" + S.folder) || "";
   fillModels();
-  fsel.onchange = () => { S.folder = fsel.value; localStorage.setItem("folder", S.folder); fillModels(); reload(); };
-  $("model").onchange = () => { S.model = $("model").value; reload(); };
+  setupChooser();
   document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   setupMenus(); setupFilters(); setupReview(); setupSettings();
   setView(location.hash === "#review" ? "review" : "overview");
@@ -60,10 +58,52 @@ async function init() {
 
 function fillModels() {
   const f = S.config.folders.find((x) => x.name === S.folder);
-  $("model").innerHTML = f.models.map((m) =>
-    `<option value="${esc(m.key)}">${esc(m.name)}${m.type ? " · " + esc(m.type) : ""}</option>`).join("");
   if (!f.models.some((m) => m.key === S.model)) S.model = f.models[0].key;
-  $("model").value = S.model;
+  const m = modelInfo();
+  $("data-name").textContent = `${S.folder} · ${m.name}`;
+  $("data-btn").title = `Dataset: ${S.folder}\nModel: ${m.name}${m.type ? " (" + m.type + ")" : ""}\nClick to change`;
+}
+
+// ------------------------------------------------------------ data chooser
+const ago = (iso) => {
+  const d = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (d < 3600) return Math.max(1, Math.round(d / 60)) + " min ago";
+  if (d < 86400) return Math.round(d / 3600) + " h ago";
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+};
+function setupChooser() {
+  $("data-btn").onclick = () => { $("ch-search").value = ""; renderChooser(); $("chooser").classList.remove("hidden"); $("ch-search").focus(); };
+  $("ch-close").onclick = () => $("chooser").classList.add("hidden");
+  $("chooser").onclick = (e) => { if (e.target === $("chooser")) $("chooser").classList.add("hidden"); };
+  $("ch-search").oninput = renderChooser;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("chooser").classList.add("hidden"); });
+}
+function choose(folder, model) {
+  S.folder = folder; S.model = model;
+  localStorage.setItem("folder", folder); localStorage.setItem("model:" + folder, model);
+  $("chooser").classList.add("hidden"); fillModels(); S.pos = 0; S.currentId = null; reload();
+}
+function renderChooser() {
+  const q = $("ch-search").value.trim().toLowerCase();
+  const rows = S.config.folders.filter((f) => !q || f.name.toLowerCase().includes(q));
+  $("ch-list").innerHTML = rows.length ? rows.map((f) => {
+    const flagged = f.models.find((m) => m.key === (f.name === S.folder ? S.model : f.models[0].key)) || f.models[0];
+    const meta = [f.items != null ? `${f.items.toLocaleString()} items` : "", flagged.flagged != null ? `${flagged.flagged} flagged` : "",
+      f.reviewed ? `${f.reviewed} reviewed` : "not reviewed yet", f.has_summary ? "AI summary ready" : "", `updated ${ago(f.updated)}`].filter(Boolean);
+    const where = `<div class="ch-meta mono ${f.root_ok ? "" : "missing"}" title="${esc(f.root)}">${f.root_ok ? esc(f.root)
+      : "Folder not found: " + esc(f.root || "not set") + ". Open the dataset, then fix it in Dataset location (bottom left)"}</div>`;
+    const models = f.models.length > 1 ? `<div class="ch-models">${f.models.map((m) =>
+      `<button class="ch-model ${f.name === S.folder && m.key === S.model ? "on" : ""}" data-f="${esc(f.name)}" data-m="${esc(m.key)}">${esc(m.name)}${m.type ? `<small>${esc(m.type)}</small>` : ""}</button>`).join("")}</div>`
+      : `<div class="ch-meta">Model: ${esc(f.models[0].name)}${f.models[0].type ? " · " + esc(f.models[0].type) : ""}</div>`;
+    return `<div class="ch-row ${f.name === S.folder ? "on" : ""}" data-f="${esc(f.name)}" data-m="${esc(f.models[0].key)}">
+      <div class="ch-top"><span class="ch-name">${esc(f.name)}</span>${f.name === S.folder ? '<span class="tag teal">open now</span>' : ""}</div>
+      <div class="ch-meta">${meta.map(esc).join("<span>·</span>")}</div>${where}${models}</div>`;
+  }).join("") : `<p class="mini">No dataset matches “${esc(q)}”.</p>`;
+  $("ch-list").querySelectorAll(".ch-model").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); choose(b.dataset.f, b.dataset.m); }));
+  $("ch-list").querySelectorAll(".ch-row").forEach((r) => (r.onclick = () => {
+    const keep = r.dataset.f === S.folder ? S.model : (localStorage.getItem("model:" + r.dataset.f) || r.dataset.m);
+    choose(r.dataset.f, keep);
+  }));
 }
 
 function setView(v) {
@@ -88,7 +128,7 @@ function setupMenus() {
     document.querySelectorAll(".menu").forEach((x) => x.classList.remove("open")); if (!open) m.classList.add("open");
   }));
   document.addEventListener("click", () => document.querySelectorAll(".menu").forEach((x) => x.classList.remove("open")));
-  const go = (path) => () => { window.location = path + "?" + qs({ ...base(), data_root: S.dataRoot }); };
+  const go = (path) => () => { window.location = path + "?" + qs(base()); };
   $("dl-decisions").onclick = go("/api/download/decisions");
   $("dl-overview").onclick = go("/api/download/overview");
   $("dl-report-pdf").onclick = go("/api/report.pdf");
@@ -100,31 +140,28 @@ async function loadOverview() {
   const m = modelInfo();
   $("ov-sub").textContent = `${S.folder} · ${m.name}${m.type ? " · " + m.type : ""}`;
   let o;
-  try { o = await api("/api/overview?" + qs({ ...base(), data_root: S.dataRoot })); } catch (e) { showError(e.message); return; }
+  try { o = await api("/api/overview?" + qs(base())); } catch (e) { showError(e.message); return; }
   const reviewed = o.approved + o.rejected;
   const types = Object.entries(o.by_type).map(([t, n]) => `${n.toLocaleString()} ${t}`).join(" · ");
-  const icon = (p) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
-  const card = (color, ic, label, value, small, foot) => `<div class="card"><div class="stat-top">
-      <span class="stat-icon" style="background:${color}">${icon(ic)}</span><span class="stat-label">${label}</span></div>
-      <div class="stat-value">${value}${small ? `<small style="color:${color}">${small}</small>` : ""}</div>
+  const card = (label, value, unit, foot, key, c) => `<div class="card stat${key ? " key" : ""}">
+      <div class="stat-label"><span class="dot" style="background:${c}"></span>${label}</div>
+      <div class="stat-value">${value}${unit ? `<span class="stat-unit">${unit}</span>` : ""}</div>
       <div class="stat-foot">${foot}</div></div>`;
   $("ov-cards").innerHTML =
-    card(COLORS.teal, '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-      "Items screened", o.items.toLocaleString(), "", esc(types)) +
-    card(COLORS.orange, '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', "Flagged for review", o.flagged.toLocaleString(),
-      o.flagged_pct + "%", `${o.violations} violations · ${o.notes} notes`) +
-    card(COLORS.yellow, '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>', "Reviewed",
-      reviewed.toLocaleString(), `of ${o.flagged}`, `${o.approved} approved · ${o.rejected} rejected`) +
-    card(COLORS.grey, '<path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/>', "Agreement with the model",
-      o.agreement_pct === null ? "–" : o.agreement_pct + "%", "",
-      reviewed ? `${o.corrections.edited} answer${o.corrections.edited === 1 ? "" : "s"} edited by reviewers` : "Shown once items are reviewed");
+    card("Items screened", o.items.toLocaleString(), "", esc(types), false, COLORS.teal) +
+    card("Flagged for review", o.flagged.toLocaleString(), `${o.flagged_pct}% of items`, `${o.violations} violations · ${o.notes} notes`, false, COLORS.orange) +
+    card("Still to review", o.to_review.toLocaleString(), `of ${o.flagged}`, `${o.approved} approved · ${o.rejected} rejected`, true, COLORS.yellow) +
+    card("Agreement with the model", o.agreement_pct === null ? "–" : o.agreement_pct + "%", "",
+      reviewed ? `${o.corrections.edited} answer${o.corrections.edited === 1 ? "" : "s"} edited by reviewers` : "Shown once items are reviewed", false, COLORS.lime);
 
-  // donut + bars
-  const parts = [["Approved", o.approved, COLORS.teal], ["Rejected", o.rejected, COLORS.orange], ["To review", o.to_review, COLORS.lime]];
-  $("ov-donut").innerHTML = donut(parts, o.flagged, "flagged");
-  $("ov-status-bars").innerHTML = parts.map(([l, n, c]) => `<div class="bar-row"><div class="bar-top"><span>${l}</span>
-      <span>${n}/${o.flagged}</span></div><div class="bar-track"><div class="bar-fill" style="width:${o.flagged ? (100 * n) / o.flagged : 0}%;background-color:${c}"></div></div></div>`).join("");
-
+  // review status: one stacked bar (a share) and a legend with counts
+  const parts = [["Approved", o.approved, COLORS.teal], ["Rejected", o.rejected, COLORS.orange], ["To review", o.to_review, NEUTRAL.bar]];
+  $("ov-status-total").textContent = `${o.flagged} flagged`;
+  $("ov-donut").innerHTML = `<div class="stackbar" role="img" aria-label="Review status">${parts.filter((p) => p[1] > 0)
+    .map(([l, n, c]) => `<span style="width:${(100 * n) / Math.max(o.flagged, 1)}%;background:${c}" title="${l}: ${n}"></span>`).join("")}</div>`;
+  $("ov-status-bars").innerHTML = parts.map(([l, n, c]) => `<div class="legend-row"><span class="dot" style="background:${c}"></span>
+      <span>${l}</span><span class="mono num">${n}</span><span class="mono pct">${o.flagged ? Math.round((100 * n) / o.flagged) : 0}%</span></div>`).join("");
+  $("ov-cats-total").textContent = `${o.flagged} flagged`;
   $("ov-cats").innerHTML = columns(o.flags_by_category);
   $("ov-summary").innerHTML = summaryHtml(o.summary);
 
@@ -133,35 +170,23 @@ async function loadOverview() {
       ${t.rows.map((r) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</table></div>`).join("");
 }
 
-function donut(parts, total, label) {
-  const r = 70, c = 2 * Math.PI * r; let off = 0;
-  const segs = parts.filter((p) => p[1] > 0).map(([, n, col]) => {
-    const len = (n / Math.max(total, 1)) * c; const gap = parts.filter((p) => p[1] > 0).length > 1 ? 6 : 0;
-    const s = `<circle cx="100" cy="100" r="${r}" fill="none" stroke="${col}" stroke-width="16" stroke-linecap="round"
-      stroke-dasharray="${Math.max(len - gap, 0.1)} ${c}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;
-    off += len; return s;
-  }).join("");
-  return `<svg viewBox="0 0 200 200" role="img" aria-label="Review status">
-    <circle cx="100" cy="100" r="${r}" fill="none" stroke="#F0F0EE" stroke-width="16"/>${segs}
-    <text x="100" y="104" text-anchor="middle" font-size="36" font-weight="300" fill="#1F2A2E">${total}</text>
-    <text x="100" y="126" text-anchor="middle" font-size="12" fill="#6B7278">${label}</text></svg>`;
-}
-
 function columns(rows) {
   if (!rows.length) return `<p class="mini">Nothing flagged.</p>`;
-  const max = Math.max(...rows.map((r) => r.flagged)); const W = 360, H = 260, top = 24, bottom = 58;
-  const bw = Math.min(56, (W - 20) / rows.length - 14); const step = (W - 20) / rows.length;
+  const max = Math.max(...rows.map((r) => r.flagged)); const W = 640, H = 300, top = 28, bottom = 56, left = 8;
+  const step = (W - left * 2) / rows.length; const bw = Math.min(64, step * 0.56);
+  const grid = [0.25, 0.5, 0.75, 1].map((f) => { const y = H - bottom - (H - top - bottom) * f;
+    return `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="${NEUTRAL.line}" stroke-dasharray="2 4"/>`; }).join("");
   const bars = rows.map((r, i) => {
-    const h = ((H - top - bottom) * r.flagged) / max; const x = 10 + i * step + (step - bw) / 2; const y = H - bottom - h;
+    const h = Math.max(2, ((H - top - bottom) * r.flagged) / max); const x = left + i * step + (step - bw) / 2; const y = H - bottom - h;
     const words = r.group.split(" "); const lines = []; let cur = "";
-    words.forEach((w) => { if ((cur + " " + w).trim().length > 12 && cur) { lines.push(cur); cur = w; } else cur = (cur + " " + w).trim(); });
+    words.forEach((w) => { if ((cur + " " + w).trim().length > 14 && cur) { lines.push(cur); cur = w; } else cur = (cur + " " + w).trim(); });
     if (cur) lines.push(cur);
-    return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="12" fill="${CAT_COLORS[i % CAT_COLORS.length]}"><title>${esc(r.group)}: ${r.flagged}</title></rect>
-      <text x="${x + bw / 2}" y="${y - 7}" text-anchor="middle" font-size="12" font-weight="500" fill="#1F2A2E">${r.flagged}</text>
-      ${lines.slice(0, 3).map((l, k) => `<text x="${x + bw / 2}" y="${H - bottom + 16 + k * 13}" text-anchor="middle" font-size="10.5" fill="#6B7278">${esc(l)}</text>`).join("")}`;
+    return `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="${KAUST[i % KAUST.length]}"><title>${esc(r.group)}: ${r.flagged}</title></rect>
+      <text x="${x + bw / 2}" y="${y - 8}" text-anchor="middle" class="ch-val">${r.flagged}</text>
+      ${lines.slice(0, 3).map((l, k) => `<text x="${x + bw / 2}" y="${H - bottom + 20 + k * 14}" text-anchor="middle" class="ch-lab">${esc(l)}</text>`).join("")}`;
   }).join("");
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Flags by category">
-    <line x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}" stroke="#ECECE9"/>${bars}</svg>`;
+    ${grid}<line x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}" stroke="#CFC7BB"/>${bars}</svg>`;
 }
 
 function summaryHtml(md) {
@@ -171,27 +196,35 @@ function summaryHtml(md) {
   }
   const made = md.match(/<!-- generated by (.*?) on (.*?), from (\d+) items/);
   const body = md.replace(/<!--[\s\S]*?-->/g, "").trim();
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`(.+?)`/g, "<code>$1</code>");
-  // split into sections at lines that start with a bold title ("**Title**" or "**Title**: text") or a heading
+  const inline = (x) => esc(x).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|\W)\*(?!\s)(.+?)\*(?=\W|$)/g, "$1<em>$2</em>")
+    .replace(/`(.+?)`/g, "<code>$1</code>");
+  const isBullet = (x) => /^([-*•]|\d+[.)])\s+/.test(x);
+  // a section starts at a heading ("## Title") or a line that is only a bold title ("**Title**" / "**Title**: text")
   const sections = []; let cur = null;
   body.split("\n").forEach((line) => {
-    const t = line.trim();
-    const m = t.match(/^\*\*(.+?)\*\*:?\s*(.*)$/) || t.match(/^#+\s+(.*)()$/);
-    if (m && !/^[-*] /.test(t)) { cur = { title: m[1].replace(/:$/, ""), lines: m[2] ? [m[2]] : [] }; sections.push(cur); return; }
+    const x = line.trim();
+    const h = !isBullet(x) && (x.match(/^#{1,6}\s+(.+?)\s*#*$/) || x.match(/^\*\*([^*]+?)\*\*\s*:?\s*(.*)$/));
+    if (h) { cur = { title: h[1].replace(/[:：]\s*$/, "").trim(), lines: h[2] ? [h[2]] : [] }; sections.push(cur); return; }
     if (!cur) { cur = { title: "", lines: [] }; sections.push(cur); }
-    cur.lines.push(t);
+    cur.lines.push(x);
   });
   const block = (lines) => {
-    let html = "", inList = false;
-    lines.forEach((t) => {
-      if (/^[-*] /.test(t)) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${inline(t.replace(/^[-*]\s+/, ""))}</li>`; return; }
-      if (inList) { html += "</ul>"; inList = false; }
-      if (t) html += `<p>${inline(t)}</p>`;
+    let html = "", list = null;
+    const close = () => { if (list) { html += `</${list}>`; list = null; } };
+    lines.forEach((x) => {
+      if (isBullet(x)) {
+        const tag = /^\d/.test(x) ? "ol" : "ul";
+        if (list !== tag) { close(); html += `<${tag}>`; list = tag; }
+        html += `<li>${inline(x.replace(/^([-*•]|\d+[.)])\s+/, ""))}</li>`; return;
+      }
+      close();
+      if (x) html += `<p>${inline(x)}</p>`;
     });
-    return html + (inList ? "</ul>" : "");
+    close(); return html;
   };
-  let html = `<div class="sum-cols">` + sections.filter((x) => x.title || x.lines.some((l) => l))
-    .map((x) => `<div class="sum-sec">${x.title ? `<h4>${esc(x.title)}</h4>` : ""}${block(x.lines)}</div>`).join("") + `</div>`;
+  const secs = sections.filter((x) => x.title || x.lines.some((l) => l));
+  let html = `<div class="sum-cols">` + secs.map((x, k) =>
+    `<div class="sum-sec ${k === 0 ? "lead" : ""}">${x.title ? `<h4><span class="dot" style="background:${KAUST[k % KAUST.length]}"></span>${esc(x.title)}</h4>` : ""}${block(x.lines)}</div>`).join("") + `</div>`;
   if (made) html += `<p class="made">Written by ${esc(made[1])} on ${esc(made[2])}, from ${esc(made[3])} items. It describes the model's results, not the reviewers' decisions.</p>`;
   return html;
 }
@@ -254,7 +287,7 @@ function renderReview() {
 
 function renderQueue() {
   $("q-count").textContent = `${S.list.length} item${S.list.length === 1 ? "" : "s"}`;
-  const st = (i) => i.status ? `<span class="tag ${i.status === "approved" ? "teal" : "orange"}">${i.status}</span>` : `<span class="tag yellow">to review</span>`;
+  const st = (i) => `<span class="status ${i.status || "todo"}">${i.status ? i.status[0].toUpperCase() + i.status.slice(1) : "To review"}</span>`;
   $("q-table").innerHTML = `<div class="q-row head"><span>Type</span><span>Verdict</span><span>Model's reason</span><span>Category</span><span>Score</span><span>Status</span></div>` +
     S.list.map((i, k) => `<div class="q-row ${k === S.pos ? "cur" : ""}" data-k="${k}"><span>${esc(typeLabel(i.type))}</span>
       <span>${verdictTag(i.verdict)}</span><span class="ell">${esc(i.reason)}</span><span class="ell">${esc(catName(i.lc_item))}</span>
@@ -262,7 +295,7 @@ function renderQueue() {
   $("q-table").querySelectorAll(".q-row[data-k]").forEach((r) => (r.onclick = () => go(Number(r.dataset.k))));
 }
 
-const verdictTag = (v) => v === "violation" ? `<span class="tag orange">Violation</span>` : `<span class="tag lime">Note</span>`;
+const verdictTag = (v) => v === "violation" ? `<span class="tag orange">Violation</span>` : `<span class="tag yellow">Note</span>`;
 
 function go(k) {
   if (k < 0 || k >= S.list.length) return;
@@ -282,22 +315,23 @@ function highlight(text, phrases) {
 async function renderItem() {
   const it = S.list[S.pos]; S.currentId = it.id;
   const m = modelInfo();
-  $("it-type").textContent = typeLabel(it.type); $("it-type").className = "tag teal";
-  $("it-status").outerHTML = `<span id="it-status" class="tag ${it.status === "approved" ? "teal" : it.status === "rejected" ? "orange" : "yellow"}">${it.status || "to review"}</span>`;
+  $("it-type").textContent = typeLabel(it.type); $("it-type").className = "tag";
+  $("it-status").outerHTML = `<span id="it-status" class="status ${it.status || "todo"}">${it.status ? it.status[0].toUpperCase() + it.status.slice(1) : "To review"}</span>`;
   $("it-pos").textContent = `Item ${S.pos + 1} of ${S.list.length}`;
   $("it-id").textContent = it.id;
   $("prev").disabled = S.pos === 0; $("next").disabled = S.pos >= S.list.length - 1;
 
   const c = $("it-content");
-  const src = (t) => "/api/media?" + qs({ data_root: S.dataRoot, file: it.file, type: t });
+  c.classList.toggle("media", it.type !== "text");
+  const src = (t) => "/api/media?" + qs({ folder: S.folder, file: it.file, type: t });
   if (it.type === "text") {
     c.innerHTML = `<div class="text">${highlight(it.content, it.evidence)}</div>`;
   } else if (it.type === "image") {
     c.innerHTML = `<img alt="Item image" src="${src("image")}">`;
-    c.querySelector("img").onerror = () => (c.innerHTML = `<p class="missing">Image not found in ${esc(S.dataRoot)}. Check the dataset folder in Settings.</p>`);
+    c.querySelector("img").onerror = () => (c.innerHTML = `<p class="missing">Image not found in ${esc(folderInfo().root)}. If the dataset has moved, update it in Dataset location (bottom left).</p>`);
   } else {
     c.innerHTML = `<video controls preload="metadata" src="${src("video")}"></video><div class="frames" id="frames"></div>`;
-    api("/api/frames?" + qs({ data_root: S.dataRoot, file: it.file, n: 4 }))
+    api("/api/frames?" + qs({ folder: S.folder, file: it.file, n: 4 }))
       .then((fr) => { if (S.currentId === it.id) $("frames").innerHTML = fr.map((u) => `<img alt="frame" src="${u}">`).join(""); })
       .catch((e) => { if (S.currentId === it.id) $("frames").innerHTML = `<p class="missing">${esc(e.message)}</p>`; });
   }
@@ -398,13 +432,22 @@ async function save(decision) {
 }
 
 // ------------------------------------------------------------ settings
+const folderInfo = () => S.config.folders.find((f) => f.name === S.folder) || {};
 function setupSettings() {
-  $("open-settings").onclick = () => { $("s-root").value = S.dataRoot; $("settings").classList.remove("hidden"); };
+  $("open-settings").onclick = () => {
+    $("s-for").textContent = `Dataset: ${S.folder}`;
+    $("s-root").value = folderInfo().root || S.config.default_root;
+    $("s-err").classList.add("hidden");
+    $("settings").classList.remove("hidden");
+  };
   $("s-cancel").onclick = () => $("settings").classList.add("hidden");
-  $("s-save").onclick = () => {
-    S.dataRoot = $("s-root").value.trim() || S.config.dataset_root;
-    localStorage.setItem("dataRoot", S.dataRoot);
-    $("settings").classList.add("hidden"); toast("Dataset folder saved"); setView(S.view);
+  $("s-save").onclick = async () => {
+    try {
+      const r = await api("/api/dataset_root", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder: S.folder, root: $("s-root").value }) });
+      Object.assign(folderInfo(), { root: r.root, root_ok: true });
+      $("settings").classList.add("hidden"); toast("Dataset location saved"); setView(S.view);
+    } catch (e) { $("s-err").textContent = e.message; $("s-err").classList.remove("hidden"); }
   };
 }
 
