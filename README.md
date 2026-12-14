@@ -314,7 +314,7 @@ agreement rate (overall, by category, by type) and reviewers' corrections.
 - The model's card: "*model name* says", verdict, score, category, reason, note, evidence,
   and **Model reasoning** (opens on click).
 - **Your review**: starts the same as the model's answer; **Edit** only if needed,
-  **Reset** to undo, then **Approve** or **Reject** with a confirm step. The model's own
+  **Reset** to undo, then **Approve** or **Reject** (saved straight away). The model's own
   answer is always kept next to the reviewer's.
 
 ## Output files

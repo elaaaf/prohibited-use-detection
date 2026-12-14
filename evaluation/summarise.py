@@ -33,24 +33,34 @@ Below are facts computed from the dataset (composition, sources, text and media
 statistics, data quality), the results of an AI screening for prohibited-use content,
 and short descriptions of sample items.
 
-Write a dataset summary in plain, professional English, in Markdown, with these parts:
+Write a thorough dataset summary in plain, professional English, in Markdown, with
+these parts, in this order:
 
-**What the dataset contains**: 3 to 5 sentences on the content: types, main topics and
-themes, sources, and what the images, videos and text mostly show.
+**What the dataset contains**: 5 to 8 sentences. Describe the content in detail: the
+types, the main topics and themes, the sources and what each source mostly provides,
+and what the images, videos and text typically show. Give concrete examples drawn from
+the sample descriptions.
 
-**Key numbers**: 4 to 6 bullet points with the most useful figures (size and mix of
-types, text length, media size or length, sources, anything unusual).
+**Key numbers**: 6 to 10 bullet points with the most useful figures: size and mix of
+types, sources, dataset categories, text length, image formats and sizes, video formats
+and lengths, and anything unusual.
 
-**Data quality**: 1 to 3 bullet points (duplicates, empty items, missing files,
-processing errors). Say "No issues found" if there are none.
+**Data quality**: 2 to 4 bullet points (duplicates, empty items, missing files,
+processing errors). Say plainly when there are no issues.
 
-**Screening results**: 2 to 4 sentences: how much was flagged, the main categories, and
-the common themes of flagged items and notes.
+**Screening results**: 4 to 6 sentences. Always give these three numbers separately and
+exactly as in the facts: violations, notes, and the total sent to review (violations plus
+notes, with its percentage). Then describe the main LC 2.7 categories with their counts,
+the types of content most often flagged, and the common themes in the flagged items.
 
-**Worth a closer look**: 2 to 4 bullet points a reviewer should check first.
+**Notes (sensitive but harmless)**: 2 to 3 sentences on what the notes are about, with
+examples.
 
-Use only the information below. Copy numbers exactly; do not invent any. Do not repeat
-these instructions and do not add a title."""
+**Worth a closer look**: 3 to 6 bullet points a reviewer should check first, each saying
+why.
+
+Use only the information below. Copy numbers exactly; do not invent or recalculate any.
+Do not repeat these instructions and do not add a title."""
 
 
 def items_path(d):
@@ -124,7 +134,7 @@ def main():
     kwargs = {"use_tqdm": False}
     if cfg.get("chat_template_kwargs"):
         kwargs["chat_template_kwargs"] = cfg["chat_template_kwargs"]
-    sp = SamplingParams(temperature=0, max_tokens=900, seed=common["seed"])
+    sp = SamplingParams(temperature=0, max_tokens=1600, seed=common["seed"])
     out = llm.chat([{"role": "user", "content": INSTRUCTIONS + "\n\n" + facts}], sp, **kwargs)
     text = re.sub(r"<think>.*?</think>", "", out[0].outputs[0].text, flags=re.S).strip()
 

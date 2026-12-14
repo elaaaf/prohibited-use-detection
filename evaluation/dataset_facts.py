@@ -121,7 +121,8 @@ def compute_facts(items, preds=None, data_root=None, max_media=200, seed=3):
             "violations": f"{int(v.eq('violation').sum()):,}",
             "notes (sensitive but harmless)": f"{int(v.eq('note').sum()):,}",
             "clear": f"{int(v.eq('clear').sum()):,}",
-            "sent to review": f"{100 * v.isin(['violation', 'note']).mean():.1f}%",
+            "sent to review (violations + notes)": f"{int(v.isin(['violation', 'note']).sum()):,} "
+                                                   f"({100 * v.isin(['violation', 'note']).mean():.1f}%)",
             "average score of flagged items": (f"{score[v.isin(['violation', 'note'])].mean():.1f} / 5"
                                                if score[v.isin(['violation', 'note'])].notna().any() else "-"),
             "items with an error": f"{int(p.get('error', pd.Series('', index=p.index)).ne('').sum()):,}",

@@ -77,10 +77,11 @@ from what it saw to its verdict.
 **Your review**: starts the same as the model's answer. Only if something is wrong, click
 **Edit**, change the category, score or reason, and click **Done editing**. **Reset** goes
 back to the model's answer. Add an optional comment, then **Approve** (it is prohibited) or
-**Reject** (false alarm). A confirm box shows what will be saved.
+**Reject** (false alarm). It saves straight away (a short message confirms it) and moves on.
+To change a decision later, open it from **Reviewed** and choose again; the latest decision counts.
 
 **Items in this view** (bottom): the filtered list; click a row to open it. Keys: ← → move
-between items; in the confirm box, Enter saves and Esc cancels.
+between items.
 
 ## Where decisions go
 

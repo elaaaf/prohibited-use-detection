@@ -8,7 +8,7 @@ const S = {
   config: null, folder: "", model: "", view: "overview", dataRoot: "",
   items: [], list: [], pos: 0, currentId: null,
   filters: { status: "todo", verdict: "all", type: "all", cat: "all", score: 1, sort: "score-desc" },
-  editing: false, draft: null, pending: null,
+  editing: false, draft: null, saving: false,
 };
 
 async function api(path, opts) {
@@ -141,7 +141,7 @@ function donut(parts, total, label) {
       stroke-dasharray="${Math.max(len - gap, 0.1)} ${c}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;
     off += len; return s;
   }).join("");
-  return `<svg viewBox="0 0 200 200" width="100%" height="190" role="img" aria-label="Review status">
+  return `<svg viewBox="0 0 200 200" role="img" aria-label="Review status">
     <circle cx="100" cy="100" r="${r}" fill="none" stroke="#F0F0EE" stroke-width="16"/>${segs}
     <text x="100" y="104" text-anchor="middle" font-size="36" font-weight="300" fill="#1F2A2E">${total}</text>
     <text x="100" y="126" text-anchor="middle" font-size="12" fill="#6B7278">${label}</text></svg>`;
@@ -160,7 +160,7 @@ function columns(rows) {
       <text x="${x + bw / 2}" y="${y - 7}" text-anchor="middle" font-size="12" font-weight="500" fill="#1F2A2E">${r.flagged}</text>
       ${lines.slice(0, 3).map((l, k) => `<text x="${x + bw / 2}" y="${H - bottom + 16 + k * 13}" text-anchor="middle" font-size="10.5" fill="#6B7278">${esc(l)}</text>`).join("")}`;
   }).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Flags by category">
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Flags by category">
     <line x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}" stroke="#ECECE9"/>${bars}</svg>`;
 }
 
@@ -315,8 +315,8 @@ async function renderItem() {
   renderReviewBox();
 }
 
-function isEdited() {
-  const it = S.list[S.pos], d = S.draft;
+function isEdited() { return isEditedFor(S.list[S.pos], S.draft); }
+function isEditedFor(it, d) {
   return d.lc_item !== it.lc_item || String(d.score) !== String(it.score) || d.reason.trim() !== (it.reason || "").trim();
 }
 
@@ -359,35 +359,25 @@ function setupReview() {
     $("r-score").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   }));
   $("r-comment").oninput = () => (S.draft.comment = $("r-comment").value);
-  $("r-approve").onclick = () => ask("approve");
-  $("r-reject").onclick = () => ask("reject");
-  $("c-no").onclick = () => { S.pending = null; $("confirm").classList.add("hidden"); };
-  $("c-yes").onclick = save;
+  $("r-approve").onclick = () => save("approve");
+  $("r-reject").onclick = () => save("reject");
   document.addEventListener("keydown", (e) => {
     if (S.view !== "review" || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-    if (!$("confirm").classList.contains("hidden")) { if (e.key === "Enter") save(); if (e.key === "Escape") $("c-no").click(); return; }
     if (e.key === "ArrowRight") go(S.pos + 1);
     if (e.key === "ArrowLeft") go(S.pos - 1);
   });
 }
 
-function ask(decision) {
-  const d = S.draft;
-  S.pending = decision;
-  $("c-title").textContent = decision === "approve" ? "Approve as prohibited?" : "Reject as a false alarm?";
-  $("c-what").innerHTML = `${esc(catName(d.lc_item))} · score ${esc(d.score)} / 5${isEdited() ? " · <b>you edited the answer</b>" : ""}<br>${esc(d.reason.slice(0, 160))}`;
-  $("confirm").classList.remove("hidden");
-}
-
-async function save() {
-  if (!S.pending) return;
-  const it = S.list[S.pos], d = S.draft, decision = S.pending;
-  S.pending = null; $("confirm").classList.add("hidden");
+async function save(decision) {
+  if (S.saving) return;
+  S.saving = true;
+  const it = S.list[S.pos], d = S.draft;
   try {
     await api("/api/decision", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...base(), id: it.id, decision, lc_item: d.lc_item, score: String(d.score), reason: d.reason, comment: d.comment || "" }) });
-  } catch (e) { showError("Not saved: " + e.message); return; }
-  toast(`Saved: ${decision === "approve" ? "approved" : "rejected"}`);
+  } catch (e) { showError("Not saved: " + e.message); S.saving = false; return; }
+  S.saving = false;
+  toast(`Saved: ${decision === "approve" ? "approved" : "rejected"}${isEditedFor(it, d) ? " (edited)" : ""}`);
   const keepPos = S.pos; S.draft = null; S.currentId = null;
   S.items = await api("/api/items?" + qs(base()));
   S.list = filtered();
