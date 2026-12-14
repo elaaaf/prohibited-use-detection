@@ -1,0 +1,10 @@
+# "eval-tools" environment: sampling, scoring, MLflow and the dashboard
+pandas
+pyyaml
+mlflow
+pysqlite3-binary   # Ibex Python has no built-in sqlite3
+fastapi            # dashboard web server
+uvicorn            # runs the web server
+reportlab          # review report (PDF)
+opencv-python-headless   # video frames and lengths
+pillow             # image sizes

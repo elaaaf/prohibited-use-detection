@@ -1,0 +1,17 @@
+# data, model outputs and decisions stay on Ibex, out of git
+results/*
+!results/.gitkeep
+!results/logs/
+results/logs/*
+!results/logs/.gitkeep
+*.mp4
+*.mov
+*.jpg
+*.jpeg
+*.png
+*.safetensors
+models/
+# python
+__pycache__/
+*.pyc
+.env

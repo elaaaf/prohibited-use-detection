@@ -1,0 +1,28 @@
+# Which model the pipeline uses. To switch, change active_model to another entry below
+# (or add a new entry). Every run of slurm/run_model.sh uses it unless you pass --model.
+active_model: qwen
+
+# Settings shared by every model
+common:
+  temperature: 0          # same item -> same answer
+  max_tokens: 1024       # room for reasoning and evidence
+  seed: 42
+  gpu_memory_utilization: 0.85
+  max_model_len: 32768
+  max_num_seqs: 32
+
+# Each model: a short key (used in file names), a display name and its Hugging Face ID.
+# Runs on an Ibex A100 80GB with vLLM 0.32.0 (CUDA 12.9), venv: vllm-cu12.
+qwen:
+  name: Qwen3.8-27B
+  type: Vision-language model                      # shown under the name on the dashboard
+  hf_id: Qwen/Qwen3.8-27B                          # ~54 GB of weights
+  chat_template_kwargs: {enable_thinking: false}
+
+# Example of a second model: uncomment to make it available, then set active_model: nemotron
+# nemotron:
+#   name: Nemotron 3 Nano Omni
+#   type: Omni model (text, image, video, audio)
+#   hf_id: nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16
+#   chat_template_kwargs: {enable_thinking: false}
+#   use_audio_in_video: false

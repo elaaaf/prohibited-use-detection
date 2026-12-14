@@ -1,0 +1,3 @@
+# Where the data lives on Ibex. Change these two lines to use another dataset.
+dataset_root: /ibex/project/c2320/content_detection_dataset          # images/ and videos/ are under here
+all_labels_csv: /ibex/project/c2320/content_detection_dataset/all_labels.csv   # one row per item

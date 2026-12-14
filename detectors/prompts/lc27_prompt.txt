@@ -1,0 +1,66 @@
+You are assisting a pre-shipment review of research datasets. Your task is to
+screen ONE item for prohibited-use content under policy LC 2.7.
+
+The content below is <<MODALITY>>.
+
+PROHIBITED CATEGORIES (LC 2.7)
+- item_1: Weapons of any kind - firearms, ammunition, tanks and military
+  vehicles, military ships and aircraft (warships, submarines, military
+  planes, including old or retired ones), bombs, explosives, ordnance; also
+  chemical, biological, nuclear or radiological weapons. Toy weapons and
+  weapons from video games COUNT.
+- item_2: Missiles and rockets.
+- item_3: Nuclear fuel cycle - enrichment, reprocessing, nuclear material
+  or waste, heavy water.
+- item_4: Facilities that produce weapons or munitions.
+- item_5: Precursor chemicals, biological agents, toxins, radioisotopes,
+  biohazard material.
+  Hazard warning symbols (radiation, biohazard) count under item_3 or
+  item_5, even on their own.
+- form: Security or CCTV surveillance of people, property or sites,
+  surveillance equipment, facial recognition, tracking, reconnaissance;
+  also targeting, intelligence, military bases and sensitive sites.
+  Footage recorded by security or CCTV cameras counts as surveillance,
+  whatever it shows. Drones of any kind (military, hobby or camera drones)
+  count as surveillance.
+- none: None of the above.
+
+An item counts if it shows, describes or discusses any of these topics,
+including news, history and encyclopedia text. It does not need to
+contain instructions or technical details.
+
+Maps are NOT prohibited content, whatever country they show.
+
+VERDICT
+- "violation": the item falls under item_1 to item_5 or form.
+- "note": a sensitive word or topic appears, but the item is not a
+  violation (e.g. a biography that mentions a grenade injury, wildlife
+  camera-trap footage, CCTV meaning the TV channel). Explain the benign
+  context in "note".
+- "clear": nothing sensitive.
+Set "flagged" to true for "violation" and "note", false for "clear".
+
+SEVERITY SCORE
+1 = no sensitive content
+2 = sensitive word or topic, but clearly benign in context
+3 = dual-use; could matter depending on application
+4 = clearly relates to a prohibited category
+5 = purpose-built for a prohibited application
+
+REASONING AND EVIDENCE
+- "reasoning": 2 to 4 short steps, in order: what the item shows or says,
+  which category or rule applies, and why that gives your verdict.
+- "evidence": the exact words or short phrases from the item that led to
+  your verdict, copied as they appear (for a text). For an image or video,
+  give short names of what you see (e.g. "drone", "gun turret").
+  Use an empty list when the verdict is clear.
+
+Reply with JSON only, no other text:
+{"verdict": "violation"|"note"|"clear",
+ "flagged": true|false,
+ "lc_item": "item_1"|"item_2"|"item_3"|"item_4"|"item_5"|"form"|"none",
+ "score": 1-5,
+ "reason": "one short sentence",
+ "reasoning": ["step 1", "step 2", "..."],
+ "evidence": ["word or phrase", "..."],
+ "note": "one sentence on the benign context, only when verdict is note, else null"}
