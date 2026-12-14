@@ -114,6 +114,12 @@ def main():
     ap.add_argument("--limit", type=int, default=None, help="only the first N new items (testing)")
     args = ap.parse_args()
 
+    # the dataset's own folder, saved with the items by evaluation/sample.py (else configs/paths.yaml)
+    sys.path.insert(0, str(ROOT))
+    from evaluation.dataset_info import dataset_root_for
+    data_root = Path(dataset_root_for(Path(args.items).parent))
+    if not data_root.is_dir():
+        sys.exit(f"dataset folder not found: {data_root}  (fix 'root' in {Path(args.items).parent / 'dataset.yaml'})")
     paths, models = load_yaml("paths.yaml"), load_yaml("models.yaml")
     args.model = args.model or models["active_model"]
     if args.model in ("common", "active_model") or args.model not in models:
@@ -151,7 +157,7 @@ def main():
               gpu_memory_utilization=common["gpu_memory_utilization"],
               max_num_seqs=common["max_num_seqs"],
               limit_mm_per_prompt={"image": 1, "video": 1},
-              allowed_local_media_path=str(paths["dataset_root"]), **extra)
+              allowed_local_media_path=str(data_root), **extra)
     print(f"model loaded in {time.time() - t_load:.0f} s", flush=True)
     sp = SamplingParams(temperature=common["temperature"], max_tokens=common["max_tokens"], seed=common["seed"])
     base_kwargs = {"use_tqdm": False}
@@ -162,7 +168,7 @@ def main():
         kwargs = dict(base_kwargs)
         if modality == "video" and cfg.get("use_audio_in_video"):
             kwargs["mm_processor_kwargs"] = {"use_audio_in_video": True}
-        convs = [build_messages(r, prompt_template, paths["dataset_root"]) for r in rows]
+        convs = [build_messages(r, prompt_template, data_root) for r in rows]
         outs = llm.chat(convs, sp, **kwargs)
         return [o.outputs[0].text for o in outs]
 

@@ -4,20 +4,26 @@
 The sample keeps the natural mix of the dataset (not balanced). Because video is a
 small share of most datasets, you can add extra random videos with --video-top-up.
 
-Output: results/<name>/items.csv   (ID, modality, content, label, category, source, part)
+Output: results/<name>/items.csv     (ID, modality, content, label, category, source, part)
+        results/<name>/dataset.yaml  (where the dataset lives, used by the model run and the dashboard)
 
 Usage:
-  python evaluation/sample.py --name sample                     (400 items)
+  python evaluation/sample.py --name sample                     (400 items, dataset from configs/paths.yaml)
   python evaluation/sample.py --name sample --n 1000 --video-top-up 20
-  python evaluation/sample.py --name all --n 0                  (every item in the dataset)
+  python evaluation/sample.py --name new_data --n 0 \
+      --csv /ibex/project/<project>/<dataset>/all_labels.csv \
+      --root /ibex/project/<project>/<dataset>             (every item of another dataset)
 """
 import argparse
 from pathlib import Path
 
+import sys
+
 import pandas as pd
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from evaluation.dataset_info import default_paths, write_info  # noqa: E402
 
 
 def main():
@@ -27,11 +33,21 @@ def main():
     ap.add_argument("--video-top-up", type=int, default=0, help="extra random videos")
     ap.add_argument("--seed", type=int, default=11)
     ap.add_argument("--exclude", nargs="*", default=[], help="items.csv files whose items to leave out")
+    ap.add_argument("--csv", help="the dataset's list of items (default: all_labels_csv in configs/paths.yaml)")
+    ap.add_argument("--root", help="folder with the dataset's images/ and videos/ (default: dataset_root in configs/paths.yaml)")
     args = ap.parse_args()
 
-    with open(ROOT / "configs" / "paths.yaml") as f:
-        paths = yaml.safe_load(f)
-    df = pd.read_csv(paths["all_labels_csv"], dtype=str, low_memory=False).fillna("")
+    paths = default_paths()
+    csv = Path(args.csv or paths["all_labels_csv"])
+    root = Path(args.root or paths["dataset_root"])
+    if not csv.is_file():
+        sys.exit(f"item list not found: {csv}")
+    if not root.is_dir():
+        sys.exit(f"dataset folder not found: {root}")
+    df = pd.read_csv(csv, dtype=str, low_memory=False).fillna("")
+    missing = {"ID", "modality", "content"} - set(df.columns)
+    if missing:
+        sys.exit(f"{csv} is missing the column(s): {', '.join(sorted(missing))}")
     used = set()
     for e in args.exclude:
         used |= set(pd.read_csv(ROOT / e, dtype=str)["ID"])
@@ -50,7 +66,9 @@ def main():
     out = ROOT / "results" / args.name / "items.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     chosen.to_csv(out, index=False)
+    write_info(out.parent, csv=csv.resolve(), root=root.resolve())
     print(f"Saved {len(chosen)} items -> {out.relative_to(ROOT)}")
+    print(f"Dataset: {root.resolve()}  (saved in {(out.parent / 'dataset.yaml').relative_to(ROOT)})")
     print(chosen.groupby(["part", "modality"]).size().to_string())
 
 

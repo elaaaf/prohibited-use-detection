@@ -119,8 +119,8 @@ def main():
     models = yaml.safe_load(open(ROOT / "configs" / "models.yaml"))
     key = args.model or models.get("active_model", "qwen")
     folder = ROOT / "results" / args.name
-    paths = yaml.safe_load(open(ROOT / "configs" / "paths.yaml"))
-    facts, n_items = build_facts(folder, key, paths.get("dataset_root"))
+    from evaluation.dataset_info import dataset_root_for
+    facts, n_items = build_facts(folder, key, dataset_root_for(folder))
     if args.show_facts:
         print(facts)
         return
