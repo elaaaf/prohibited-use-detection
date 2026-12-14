@@ -130,9 +130,8 @@ function setupMenus() {
   document.addEventListener("click", () => document.querySelectorAll(".menu").forEach((x) => x.classList.remove("open")));
   const go = (path) => () => { window.location = path + "?" + qs(base()); };
   $("dl-decisions").onclick = go("/api/download/decisions");
-  $("dl-overview").onclick = go("/api/download/overview");
   $("dl-report-pdf").onclick = go("/api/report.pdf");
-  $("dl-report-csv").onclick = go("/api/report.csv");
+  $("dl-figures").onclick = go("/api/download/figures");
 }
 
 // ------------------------------------------------------------ overview
@@ -285,13 +284,19 @@ function renderReview() {
   if (!empty) renderItem();
 }
 
+// the reviewer's value when they changed it (the model's value crossed out beside it), else the model's
+function final(i, key, show) {
+  const r = i.review; const mine = r && r[key] !== undefined && r[key] !== "" && String(r[key]) !== String(i[key]);
+  return mine ? `<s class="was">${esc(show(i[key]))}</s> <span class="mine" title="Changed by the reviewer">${esc(show(r[key]))}</span>` : esc(show(i[key]));
+}
+
 function renderQueue() {
   $("q-count").textContent = `${S.list.length} item${S.list.length === 1 ? "" : "s"}`;
   const st = (i) => `<span class="status ${i.status || "todo"}">${i.status ? i.status[0].toUpperCase() + i.status.slice(1) : "To review"}</span>`;
   $("q-table").innerHTML = `<div class="q-row head"><span>Type</span><span>Verdict</span><span>Model's reason</span><span>Category</span><span>Score</span><span>Status</span></div>` +
     S.list.map((i, k) => `<div class="q-row ${k === S.pos ? "cur" : ""}" data-k="${k}"><span>${esc(typeLabel(i.type))}</span>
-      <span>${verdictTag(i.verdict)}</span><span class="ell">${esc(i.reason)}</span><span class="ell">${esc(catName(i.lc_item))}</span>
-      <span>${esc(i.score)}</span><span>${st(i)}</span></div>`).join("");
+      <span>${verdictTag(i.verdict)}</span><span class="ell">${esc(i.reason)}</span><span class="ell">${final(i, "lc_item", catName)}</span>
+      <span>${final(i, "score", (x) => x)}</span><span>${st(i)}</span></div>`).join("");
   $("q-table").querySelectorAll(".q-row[data-k]").forEach((r) => (r.onclick = () => go(Number(r.dataset.k))));
 }
 

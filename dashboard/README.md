@@ -51,10 +51,14 @@ To run it by hand instead: `python dashboard/server.py --port 8700`.
 | AI summary | written by the model on a GPU (see below) |
 | Dataset facts | composition, sources, dataset categories, text length and common words, image sizes, video lengths, missing files, duplicates |
 
-**Downloads**: decisions (CSV) and the overview (CSV).
-**Export review report**: a one-page **PDF** or the same figures as **CSV**:
-review progress, counts, agreement with the model (overall, by category, by type), and
-reviewers' corrections (category, score and reason changes, most common category changes).
+**Download** (one menu, three files):
+- **Review report (PDF, with charts)**: page 1 is what the model found (headline numbers, flags
+  by LC 2.7 category, flags by content type, review status); page 2 is what the reviewers decided
+  (counts, corrections, agreement by category and by content type); page 3 is the AI summary,
+  if there is one.
+- **Decisions (CSV)**: one row per reviewed item: decision, the model's and the reviewer's
+  category, score and reason, comment and time.
+- **All figures (CSV)**: every number in the report and on the overview, including the dataset facts.
 
 **Agreement** means the reviewer approved a violation as prohibited, or rejected a note as
 not prohibited.

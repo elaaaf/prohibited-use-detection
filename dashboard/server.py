@@ -449,81 +449,232 @@ def report_csv(folder: str, model: str):
     return _csv(pd.DataFrame(rows), f"review_report_{folder}_{model}.csv")
 
 
+KAUST_HEX = ["#00A6AA", "#F18F00", "#F0B500", "#CDCE00", "#80715D"]  # teal, orange, yellow, lime, warm grey
+
+
+def _summary_paragraphs(md, h3, body):
+    """The AI summary (markdown) as report paragraphs: headings, bullets and bold text."""
+    import html
+    import re
+
+    from reportlab.platypus import Paragraph
+    md = re.sub(r"<!--[\s\S]*?-->", "", md).strip()
+    out, bullet = [], re.compile(r"^([-*•]|\d+[.)])\s+")
+
+    def inline(x):
+        x = html.escape(x)
+        x = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", x)
+        return re.sub(r"`(.+?)`", r"<font face='Courier'>\1</font>", x)
+    for line in md.split("\n"):
+        x = line.strip()
+        if not x:
+            continue
+        h = None if bullet.match(x) else (re.match(r"^#{1,6}\s+(.+?)\s*#*$", x) or re.match(r"^\*\*([^*]+?)\*\*\s*:?\s*(.*)$", x))
+        if h:
+            out.append(Paragraph(inline(h.group(1).rstrip(":：")), h3))
+            if h.lastindex and h.lastindex > 1 and h.group(2):
+                out.append(Paragraph(inline(h.group(2)), body))
+        elif bullet.match(x):
+            out.append(Paragraph(inline(bullet.sub("", x)), body, bulletText="•"))
+        else:
+            out.append(Paragraph(inline(x), body))
+    return out
+
+
 @app.get("/api/report.pdf")
 def report_pdf(folder: str, model: str):
-    from reportlab.graphics.charts.barcharts import HorizontalBarChart
-    from reportlab.graphics.shapes import Drawing
+    from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarChart
+    from reportlab.graphics.shapes import Drawing, Rect, String
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    teal, orange, ink, grey = (colors.HexColor(x) for x in ("#00A6AA", "#F18F00", "#1F2A2E", "#80715D"))
+    C = [colors.HexColor(x) for x in KAUST_HEX]
+    teal, orange, ink, grey = C[0], C[1], colors.HexColor("#1F2A2E"), colors.HexColor("#80715D")
+    line, soft = colors.HexColor("#E6E1D9"), colors.HexColor("#F2EFEA")
+    o = overview(folder, model)
     f, head, counts, corr = report_tables(folder, model)
+    W = 178 * mm
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm,
-                            topMargin=14 * mm, bottomMargin=12 * mm)
-    h1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=17, leading=22, textColor=ink, spaceAfter=4)
-    h2 = ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=10.5, textColor=teal, spaceBefore=7, spaceAfter=3)
-    small = ParagraphStyle("s", fontName="Helvetica", fontSize=8.5, leading=12, textColor=grey)
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm, topMargin=14 * mm, bottomMargin=14 * mm,
+                            title=f"Review report: {folder}", author="LC 2.7 review dashboard")
+    h1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=18, leading=22, textColor=ink, spaceAfter=3)
+    h2 = ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=ink, spaceBefore=10, spaceAfter=4)
+    h3 = ParagraphStyle("h3", fontName="Helvetica-Bold", fontSize=9.5, leading=13, textColor=ink, spaceBefore=7, spaceAfter=2)
+    body = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=12.5, textColor=ink, spaceAfter=3, bulletIndent=2, leftIndent=0)
+    small = ParagraphStyle("s", fontName="Helvetica", fontSize=8, leading=11, textColor=grey)
 
-    def table(rows, widths, bold_first=False):
+    def table(rows, widths):
         t = Table([[str(a), str(b)] for a, b in rows], colWidths=widths)
         t.setStyle(TableStyle([
             ("FONT", (0, 0), (-1, -1), "Helvetica", 9), ("TEXTCOLOR", (0, 0), (-1, -1), ink),
-            ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("LINEBELOW", (0, 0), (-1, -2), 0.3, colors.HexColor("#E3E3E0")),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5)]))
+            ("ALIGN", (1, 0), (1, -1), "RIGHT"), ("LINEBELOW", (0, 0), (-1, -2), 0.3, line),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
         return t
 
-    story = [Paragraph("Review report", h1),
-             Paragraph(" · ".join(f"{k}: {v}" for k, v in head), small), Spacer(1, 5)]
-    agree = "-" if f["agreement_pct"] is None else f"{f['agreement_pct']}%"
-    kpi = Table([[str(f["flagged"]), str(f["approved"] + f["rejected"]), agree, str(f["corrections"]["edited"])],
-                 ["flagged items", "reviewed", "agreement with the model", "answers edited"]],
-                colWidths=[44 * mm] * 4)
-    kpi.setStyle(TableStyle([
-        ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 18), ("FONT", (0, 1), (-1, 1), "Helvetica", 8),
-        ("TEXTCOLOR", (0, 0), (-1, 0), teal), ("TEXTCOLOR", (0, 1), (-1, 1), grey),
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F3F8F8")), ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("TOPPADDING", (0, 0), (-1, 0), 7), ("BOTTOMPADDING", (0, 1), (-1, 1), 7)]))
-    left = table(counts, [62 * mm, 20 * mm])
-    right = table(corr + [(r["change"], r["count"]) for r in f["corrections"]["top_category_changes"]],
-                  [72 * mm, 14 * mm])
-    two = Table([[Paragraph("Counts", h2), Paragraph("Corrections by reviewers", h2)], [left, right]],
-                colWidths=[88 * mm, 90 * mm])
-    two.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
-    story += [kpi, two]
+    lab = ParagraphStyle("lab", fontName="Helvetica", fontSize=8, leading=10, textColor=grey)
 
-    cats = [r for r in f["agreement_by_category"] if r["agreement_pct"] is not None][:7]
-    story.append(Paragraph("Agreement with the model, by LC 2.7 category (% of reviewed items)", h2))
-    if cats:
-        d = Drawing(178 * mm, 12 + 13 * len(cats))
-        ch = HorizontalBarChart()
-        ch.x, ch.y, ch.width, ch.height = 62 * mm, 4, 100 * mm, 13 * len(cats)
-        ch.data = [[r["agreement_pct"] for r in reversed(cats)]]
-        ch.categoryAxis.categoryNames = [f"{r['group']} ({r['reviewed']})" for r in reversed(cats)]
-        ch.categoryAxis.labels.fontSize, ch.categoryAxis.labels.fontName = 8, "Helvetica"
-        ch.categoryAxis.labels.dx, ch.categoryAxis.labels.boxAnchor = -4, "e"
-        ch.valueAxis.valueMin, ch.valueAxis.valueMax, ch.valueAxis.valueStep = 0, 100, 25
-        ch.valueAxis.labels.fontSize, ch.valueAxis.labels.fontName = 7, "Helvetica"
-        ch.bars[0].fillColor, ch.bars[0].strokeColor = teal, None
-        ch.barLabelFormat, ch.barLabels.fontSize, ch.barLabels.dx = "%.0f%%", 7, 10
-        ch.barLabels.fontName = "Helvetica"
+    def stat_row(cells):  # [(figure, label, colour)]
+        t = Table([[c[0] for c in cells], [Paragraph(c[1], lab) for c in cells]], colWidths=[W / len(cells)] * len(cells))
+        style = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 18), ("FONT", (0, 1), (-1, 1), "Helvetica", 8),
+                 ("TEXTCOLOR", (0, 1), (-1, 1), grey), ("BACKGROUND", (0, 0), (-1, -1), soft),
+                 ("TOPPADDING", (0, 0), (-1, 0), 8), ("BOTTOMPADDING", (0, 1), (-1, 1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                 ("LINEAFTER", (0, 0), (-2, -1), 2, colors.white)]
+        style += [("TEXTCOLOR", (i, 0), (i, 0), c[2]) for i, c in enumerate(cells)]
+        t.setStyle(TableStyle(style))
+        return t
+
+    def wrap(text, width):  # up to two lines for chart labels
+        words, lines, cur = text.split(), [], ""
+        for w in words:
+            if cur and len(cur) + 1 + len(w) > width:
+                lines.append(cur)
+                cur = w
+            else:
+                cur = (cur + " " + w).strip()
+        lines.append(cur)
+        return "\n".join(lines[:2]) + ("…" if len(lines) > 2 else "")
+
+    def columns(rows, height=66 * mm):  # one bar per row, KAUST colours in turn
+        d = Drawing(W, height)
+        ch = VerticalBarChart()
+        ch.x, ch.y, ch.width, ch.height = 10 * mm, 18 * mm, W - 14 * mm, height - 24 * mm
+        ch.data = [[r["flagged"] for r in rows]]
+        ch.categoryAxis.categoryNames = [wrap(r["group"], 16) for r in rows]
+        ch.categoryAxis.labels.fontName, ch.categoryAxis.labels.fontSize, ch.categoryAxis.labels.fillColor = "Helvetica", 7, grey
+        ch.categoryAxis.labels.boxAnchor, ch.categoryAxis.labels.dy = "n", -2
+        ch.categoryAxis.strokeColor = line
+        ch.valueAxis.valueMin = 0
+        ch.valueAxis.labels.fontName, ch.valueAxis.labels.fontSize, ch.valueAxis.labels.fillColor = "Helvetica", 7, grey
+        ch.valueAxis.strokeColor, ch.valueAxis.visibleGrid, ch.valueAxis.gridStrokeColor = None, True, line
+        ch.barWidth, ch.groupSpacing = 8, 10
+        ch.bars.strokeColor = None
+        for i in range(len(rows)):
+            ch.bars[(0, i)].fillColor = C[i % len(C)]
+        ch.barLabelFormat, ch.barLabels.fontName, ch.barLabels.fontSize, ch.barLabels.dy = "%d", "Helvetica", 7.5, 6
         d.add(ch)
-        story.append(d)
-    else:
-        story.append(Paragraph("No items reviewed yet.", small))
-    story.append(Paragraph("Agreement by content type", h2))
-    story.append(table([(r["group"], "-" if r["agreement_pct"] is None else f"{r['agreement_pct']}%  "
-                         f"({r['reviewed']} reviewed)") for r in f["agreement_by_type"]] or [("-", "-")],
-                       [62 * mm, 40 * mm]))
+        return d
+
+    def hbars(rows, value, label, fmt, vmax=None):  # horizontal bars, one colour
+        n = len(rows)
+        d = Drawing(W, 24 + 14 * n)
+        ch = HorizontalBarChart()
+        ch.x, ch.y, ch.width, ch.height = 62 * mm, 16, 100 * mm, 14 * n
+        ch.data = [[value(r) for r in reversed(rows)]]
+        ch.categoryAxis.categoryNames = [label(r) for r in reversed(rows)]
+        ch.categoryAxis.labels.fontName, ch.categoryAxis.labels.fontSize = "Helvetica", 8
+        ch.categoryAxis.labels.dx, ch.categoryAxis.labels.boxAnchor, ch.categoryAxis.strokeColor = -4, "e", line
+        ch.valueAxis.valueMin = 0
+        if vmax:
+            ch.valueAxis.valueMax, ch.valueAxis.valueStep = vmax, vmax / 4
+        ch.valueAxis.labels.fontName, ch.valueAxis.labels.fontSize, ch.valueAxis.labels.fillColor = "Helvetica", 7, grey
+        ch.valueAxis.strokeColor, ch.valueAxis.visibleGrid, ch.valueAxis.gridStrokeColor = None, True, line
+        ch.bars[0].fillColor, ch.bars[0].strokeColor = teal, None
+        ch.barLabelFormat, ch.barLabels.fontName, ch.barLabels.fontSize, ch.barLabels.dx = fmt, "Helvetica", 7.5, 12
+        d.add(ch)
+        return d
+
+    def status_bar():  # approved / rejected / to review as one stacked bar with a legend
+        parts = [("Approved", f["approved"], teal), ("Rejected", f["rejected"], orange), ("To review", f["to_review"], colors.HexColor("#DDD7CE"))]
+        total = max(f["flagged"], 1)
+        d = Drawing(W, 30)
+        x = 0
+        for _, n, c in parts:
+            w = W * n / total
+            if w > 0:
+                d.add(Rect(x, 16, w, 9, fillColor=c, strokeColor=None))
+            x += w
+        x = 0
+        for name, n, c in parts:
+            d.add(Rect(x, 2, 7, 7, fillColor=c, strokeColor=None))
+            txt = f"{name}  {n} ({round(100 * n / total)}%)"
+            d.add(String(x + 11, 2.5, txt, fontName="Helvetica", fontSize=8, fillColor=ink))
+            x += 11 + len(txt) * 4.4 + 18
+        return d
+
+    # ---------------- page 1: what the model found
+    types = " · ".join(f"{n:,} {t}" for t, n in f["by_type"].items())
+    agree = "–" if f["agreement_pct"] is None else f"{f['agreement_pct']}%"
+    story = [Paragraph("Review report", h1), Paragraph(" · ".join(f"{k}: {v}" for k, v in head), small), Spacer(1, 8),
+             stat_row([(f"{f['items']:,}", "items screened", ink),
+                       (f"{f['flagged']:,}", f"flagged for review ({f['flagged_pct']}%)", orange),
+                       (f"{f['to_review']:,}", f"still to review (of {f['flagged']})", teal),
+                       (agree, "agreement with the model", teal)]),
+             Paragraph("What the model found", h2),
+             Paragraph(f"The dataset has {types} items. The model gave {f['violations']} violations and {f['notes']} notes, so {f['flagged']} items were sent to review. "
+                       f"{f['clear']} items were clear" + (f"; {f['errors']} answers had errors." if f["errors"] else "."), body)]
+    cats = o["flags_by_category"]
+    story.append(KeepTogether([Paragraph("Flags by LC 2.7 category", h3),
+                               columns(cats) if cats else Paragraph("Nothing flagged.", small)]))
+    if o["flags_by_type"]:
+        story.append(KeepTogether([Paragraph("Flags by content type", h3),
+                                   hbars(o["flags_by_type"], lambda r: r["flagged"], lambda r: r["group"].capitalize(), "%d")]))
+    story.append(KeepTogether([Paragraph("Review status", h3), status_bar()]))
+
+    # ---------------- page 2: what the reviewers decided
+    story += [PageBreak(), Paragraph("What the reviewers decided", h2)]
+    left = table(counts, [62 * mm, 20 * mm])
+    right = table(corr + [(r["change"], r["count"]) for r in f["corrections"]["top_category_changes"]], [72 * mm, 14 * mm])
+    two = Table([[Paragraph("Counts", h3), Paragraph("Corrections by reviewers", h3)], [left, right]], colWidths=[88 * mm, 90 * mm])
+    two.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    story.append(two)
+    acats = [r for r in f["agreement_by_category"] if r["agreement_pct"] is not None][:8]
+    atypes = [r for r in f["agreement_by_type"] if r["agreement_pct"] is not None]
+    story.append(Paragraph("Agreement with the model, by LC 2.7 category (% of reviewed items)", h3))
+    story.append(hbars(acats, lambda r: r["agreement_pct"], lambda r: f"{r['group']} ({r['reviewed']})", "%.0f%%", 100)
+                 if acats else Paragraph("No items reviewed yet.", small))
+    story.append(Paragraph("Agreement by content type (% of reviewed items)", h3))
+    story.append(hbars(atypes, lambda r: r["agreement_pct"], lambda r: f"{r['group'].capitalize()} ({r['reviewed']})", "%.0f%%", 100)
+                 if atypes else Paragraph("No items reviewed yet.", small))
     story += [Spacer(1, 8), Paragraph(
         "Agreement: the reviewer approved a violation as prohibited, or rejected a note as not prohibited. "
-        "Corrections compare the reviewer's latest category, score and reason with the model's answer.", small)]
-    doc.build(story)
+        "Numbers in brackets are reviewed items. Corrections compare the reviewer's latest category, score and reason "
+        "with the model's answer.", small)]
+
+    # ---------------- page 3: the AI summary, if there is one
+    if o.get("summary"):
+        story += [PageBreak(), Paragraph("AI summary of the dataset", h2),
+                  Paragraph("Written by the model from the dataset facts; check the figures above before quoting it.", small)]
+        story += _summary_paragraphs(o["summary"], h3, body)
+
+    def footer(canvas, d):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(grey)
+        canvas.drawString(16 * mm, 8 * mm, f"LC 2.7 review · {folder} · {model}")
+        canvas.drawRightString(A4[0] - 16 * mm, 8 * mm, f"Page {d.page}")
+        canvas.restoreState()
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return Response(buf.getvalue(), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="review_report_{folder}_{model}.pdf"'})
+
+
+@app.get("/api/download/figures")
+def download_figures(folder: str, model: str):
+    """Every figure in one file: the report's figures, plus the overview's charts and dataset facts."""
+    o = overview(folder, model)
+    f, head, counts, corr = report_tables(folder, model)
+    rows = [{"section": "Report", "item": k, "value": v} for k, v in head]
+    rows += [{"section": "Counts", "item": k, "value": v} for k, v in
+             counts[:4] + [("Clear (not flagged)", f["clear"]), ("Answers with errors", f["errors"])] + counts[4:]]
+    rows += [{"section": "Flags by category", "item": r["group"], "value": r["flagged"]} for r in o["flags_by_category"]]
+    rows += [{"section": "Flags by type", "item": r["group"], "value": r["flagged"]} for r in o["flags_by_type"]]
+    rows += [{"section": "Agreement", "item": "Overall", "value": f["agreement_pct"]}]
+    rows += [{"section": "Agreement by type", "item": r["group"], "value": r["agreement_pct"], "reviewed": r["reviewed"]}
+             for r in f["agreement_by_type"]]
+    rows += [{"section": "Agreement by category", "item": r["group"], "value": r["agreement_pct"], "reviewed": r["reviewed"]}
+             for r in f["agreement_by_category"]]
+    rows += [{"section": "Corrections", "item": k, "value": v} for k, v in corr]
+    rows += [{"section": "Most common category changes", "item": r["change"], "value": r["count"]}
+             for r in f["corrections"]["top_category_changes"]]
+    for title, t in o["facts"].items():
+        rows += [{"section": f"Dataset · {title}", "item": r[0], "value": " | ".join(str(x) for x in r[1:])} for r in t["rows"]]
+    df = pd.DataFrame(rows)
+    if "reviewed" in df:
+        df["reviewed"] = df["reviewed"].astype("Int64")
+    return _csv(df, f"figures_{folder}_{model}.csv")
 
 
 @app.get("/api/download/overview")

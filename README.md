@@ -317,10 +317,11 @@ dataset, and the model if more than one checked it. Models show their **name and
 `configs/models.yaml` (nothing model-specific is fixed in the code).
 
 **Overview:** cards for items screened, flagged, reviewed and **agreement with the model**;
-review status (donut); flags by LC 2.7 category (columns); the **AI summary**; and
+review status; flags by LC 2.7 category (columns); the **AI summary**; and
 **dataset facts** (composition, sources, text and media statistics, missing files,
-duplicates). **Export review report** gives a one-page **PDF** or **CSV**: counts,
-agreement rate (overall, by category, by type) and reviewers' corrections.
+duplicates). **Download** gives the **review report as a PDF with charts** (what the model
+found, what the reviewers decided, and the AI summary), the **decisions** (CSV), and
+**all figures** (CSV).
 
 **Review queue:**
 
