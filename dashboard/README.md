@@ -1,110 +1,98 @@
 # Review dashboard
 
-A web dashboard for checking what the AI model flagged. It has two pages:
+A web page for checking what the AI model flagged.
 
-- **Overview**: totals, review progress, agreement with the model, flags by LC 2.7
-  category, the AI summary of the dataset, and dataset facts. Exports the review report.
-- **Review queue**: every flagged item with the content, the model's answer and reasoning,
-  and the reviewer's decision.
+- **Overview**: the numbers, the charts, the AI summary of the dataset, and the downloads.
+- **Review queue**: each flagged item, the model's answer, and the reviewer's decision.
 
-Everything runs on Ibex: images, videos and decisions never leave the cluster. Labels are
-never used, so it works for any dataset.
+Everything runs on Ibex: images, videos and decisions never leave the cluster. It does not
+use labels, so it works for any dataset.
 
 ## Start it
 
-From the repo root on Ibex (tools environment installed, see the main README):
+**On Ibex**, from the repo folder:
 
 ```bash
 sbatch slurm/dashboard.sh
-cat results/logs/dashboard_<jobid>.out
+cat results/logs/dashboard_JOB_ID.out      # JOB_ID = the number sbatch printed
 ```
 
-The log prints:
-1. An `ssh -N -L ...` command. Run it **on your laptop** in a new terminal and leave it open.
-2. An address like `http://localhost:8731`. Open it in your browser.
+**On your laptop**, open a new terminal, paste the `ssh -N -L ...` line from the log, enter
+your password, and leave the window open.
 
-It stays up for 8 hours, or until `scancel <jobid>`.
+**In your browser**, open the address from the log, for example `http://localhost:8734`.
 
-To run it by hand instead: `python dashboard/server.py --port 8700`.
+It stays up for 8 hours, or until `scancel JOB_ID`. To run it by hand instead:
+`python dashboard/server.py --port 8700`.
 
-## Top bar
+## Choosing the data
 
-- **Overview / Review queue**: switch pages (also the icons on the left).
-- **Data** (top right): shows the open dataset and model; click it to choose another. The list
-  shows every results folder with its number of items, how many were flagged, how many are
-  reviewed, whether the AI summary is ready, and when it was last updated, with a search box.
-  If more than one model has checked a dataset, pick the model there; each model shows its
-  **name and type** from `configs/models.yaml`, so nothing about the model is fixed in the code.
-  The dashboard remembers your last choice.
-- **⚙ Dataset location** (bottom left): where the open dataset's images and videos are on
-  Ibex. Each dataset remembers its own location (saved by `evaluation/prepare.py` in the
-  results folder's `dataset.yaml`). If a dataset moves, change it here and save; it is saved
-  for everyone. The Data list warns when a dataset's folder can't be found.
+- **Data** (top right) shows the open run and model. Click it to choose another: the list
+  shows each run's items, flagged, reviewed, whether the AI summary is ready, and when it was
+  last updated, with a search box. If more than one model checked a run, choose the model
+  there. The dashboard remembers your last choice.
+- **Dataset location** (gear icon, bottom left) shows where the open run's images and videos
+  are. If the dataset moves, change it here and save; it is saved for everyone. The Data list
+  warns when a run's folder can't be found.
+- Model names and types come from `configs/models.yaml`, so nothing about the model is fixed
+  in the code.
 
 ## Overview
 
 | Part | Shows |
 | --- | --- |
-| Cards | items screened (by type), flagged for review (violations and notes), reviewed (approved and rejected), agreement with the model |
-| Review status | donut and bars: approved, rejected, to review |
-| Flags by category | one column per LC 2.7 category |
-| AI summary | written by the model on a GPU (see below) |
+| Cards | items screened (by type), flagged for review (violations and notes), still to review, agreement with the model |
+| Flags by LC 2.7 category | one column per category |
+| Review status | approved, rejected and still to review |
+| AI summary | a written summary of the dataset, by the model |
 | Dataset facts | composition, sources, dataset categories, text length and common words, image sizes, video lengths, missing files, duplicates |
 
-**Download** (one menu, three files):
-- **Review report (PDF, with charts)**: page 1 is what the model found (headline numbers, flags
-  by LC 2.7 category, flags by content type, review status); page 2 is what the reviewers decided
-  (counts, corrections, agreement by category and by content type); page 3 is the AI summary,
-  if there is one.
-- **Decisions (CSV)**: one row per reviewed item: decision, the model's and the reviewer's
-  category, score and reason, comment and time.
+**Agreement** means the reviewer approved a violation, or rejected a note.
+
+**Download** has three files:
+
+- **Review report (PDF, with charts)**: page 1 is what the model found (headline numbers,
+  flags by category and by type, review status); page 2 is what the reviewers decided (counts,
+  corrections, agreement by category and by type); page 3 is the AI summary, if there is one.
+- **Decisions (CSV)**: one row per reviewed item: the decision, the model's and the reviewer's
+  category, score and reason, the comment and the time.
 - **All figures (CSV)**: every number in the report and on the overview, including the dataset facts.
 
-**Agreement** means the reviewer approved a violation as prohibited, or rejected a note as
-not prohibited.
-
-### The AI summary
-
-Written by `evaluation/summarise.py` on a GPU. `slurm/run_model.sh` writes it at the end of
-every run; to write it again on its own: `sbatch slurm/summarise.sh <results folder>`.
+The AI summary is written at the end of every model run. To write it again on its own:
+`sbatch slurm/summarise.sh RUN` (`RUN` = the results folder name).
 
 ## Review queue
 
-**Filters** (top): To review / Reviewed / All; all verdicts, violations or notes; type;
-LC 2.7 category; minimum score. **Sort**: highest score first, violations first and notes
-last, lowest score first, by type, or by ID.
+1. **Filter** (top): to review, reviewed or all; verdict; type; category; minimum score.
+   **Sort** by score, verdict (violations first), type or ID.
+2. **Look at the item** (left): the text, image or video. In text, the words that made the
+   model flag it are **highlighted**. Videos also show four frames, because some formats do not
+   play in browsers.
+3. **Read the model's answer** (right): verdict, score, category, reason, note, evidence, and
+   **Model reasoning** (click to open): its short steps from what it saw to its verdict.
+4. **Decide** in **Your review**. It starts as the model's answer. If something is wrong,
+   click **Edit**, change the category, score or reason, then **Done editing** (**Reset** goes
+   back to the model's answer). Add a comment if useful, then click **Approve** (prohibited)
+   or **Reject** (false alarm). It saves straight away and moves to the next item.
 
-**The item** (left): the text, image or video (with four frames underneath, since some
-video formats do not play in browsers). In text, the words that made the model flag the
-item are **highlighted**.
+To change a decision later, open the item from **Reviewed** and choose again; the latest
+decision counts. **Items in this view** (bottom) lists the filtered items with the reviewer's
+category and score where they changed them; click a row to open it. The ← → keys move between
+items.
 
-**The model's card** (right): "*model name* says", the model type, verdict, score, category,
-reason, note, evidence, and **Model reasoning** (click to open): the model's short steps
-from what it saw to its verdict.
+## Where decisions are saved
 
-**Your review**: starts the same as the model's answer. Only if something is wrong, click
-**Edit**, change the category, score or reason, and click **Done editing**. **Reset** goes
-back to the model's answer. Add an optional comment, then **Approve** (it is prohibited) or
-**Reject** (false alarm). It saves straight away (a short message confirms it) and moves on.
-To change a decision later, open it from **Reviewed** and choose again; the latest decision counts.
-
-**Items in this view** (bottom): the filtered list; click a row to open it. Keys: ← → move
-between items.
-
-## Where decisions go
-
-`results/<folder>/reviews/decisions.csv`, one row per decision; the latest row for an item
-counts. Columns: `ID, model, decision, model_lc_item, reviewed_lc_item, model_score,
-reviewed_score, model_reason, reviewed_reason, edited, comment, time_utc`.
-
-## Design
-
-KAUST colours: teal for actions and selection, orange for violations, rejections and the evidence
-highlight, yellow for notes, lime and warm grey for the rest. Polished with [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky
-(@heydamir), CC BY 4.0.
+`results/RUN/reviews/decisions.csv`, one row per decision; the latest row for an item counts.
+The model's own answer is always kept next to the reviewer's. Columns: `ID, model, decision,
+model_lc_item, reviewed_lc_item, model_score, reviewed_score, model_reason, reviewed_reason,
+edited, comment, time_utc`.
 
 ## Files
 
-- `dashboard/server.py`: the web server and its small API.
-- `dashboard/static/`: the page (`index.html`, `styles.css`, `app.js`), in KAUST colours.
-- `slurm/dashboard.sh`: starts it on an Ibex compute node.
+- `dashboard/server.py`: the web server.
+- `dashboard/static/`: the page (`index.html`, `styles.css`, `app.js`).
+- `slurm/dashboard.sh`: starts it on an Ibex node.
+
+Design: KAUST colours (teal for actions, orange for violations and the evidence highlight,
+yellow for notes, lime and warm grey for the rest). Polished with
+[unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (@heydamir), CC BY 4.0.
