@@ -2,12 +2,15 @@
 
 Every results folder can hold a small dataset.yaml that remembers the dataset it came from:
 
-    csv:  /ibex/project/<project>/<dataset>/all_labels.csv   # the list of items
-    root: /ibex/project/<project>/<dataset>                  # where images/ and videos/ are
+    csv:  /path/to/dataset/all_labels.csv   # the list of items
+    root: /path/to/dataset                  # where images/ and videos/ are
 
 It is written by evaluation/sample.py (--csv, --root), and can be changed later if the
 dataset moves (edit the file, or use Settings on the dashboard). Folders without one fall
 back to configs/paths.yaml.
+
+configs/paths.yaml is kept out of git, so the real data location is not published. Make it
+from the example: cp configs/paths.example.yaml configs/paths.yaml, then edit the two paths.
 """
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,8 +21,14 @@ ROOT = Path(__file__).resolve().parents[1]
 INFO = "dataset.yaml"
 
 
+PATHS = ROOT / "configs" / "paths.yaml"
+
+
 def default_paths():
-    with open(ROOT / "configs" / "paths.yaml") as f:
+    """The default dataset location from configs/paths.yaml (empty if the file is not made yet)."""
+    if not PATHS.exists():
+        return {}
+    with open(PATHS) as f:
         return yaml.safe_load(f) or {}
 
 

@@ -1,0 +1,5 @@
+# Where the data lives. Copy this file to configs/paths.yaml and put in your own paths:
+#   cp configs/paths.example.yaml configs/paths.yaml
+# configs/paths.yaml is kept out of git, so the real location is not published.
+dataset_root: /path/to/dataset                        # the dataset folder: images/ and videos/ are under here
+all_labels_csv: /path/to/dataset/all_labels.csv       # the item list, one row per item

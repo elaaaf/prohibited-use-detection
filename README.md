@@ -132,7 +132,7 @@ word list) of the prohibited items, and almost none in images or video.
 
 ```
 configs/
-  paths.yaml            where the dataset is on Ibex
+  paths.example.yaml    example of paths.yaml (where the dataset is; your own copy stays out of git)
   models.yaml           which model to use, and the model settings
 detectors/
   run_model.py          runs the model on a list of items (the harness)
@@ -199,12 +199,20 @@ deactivate
 
 **3. Point to your dataset**
 
-Edit `configs/paths.yaml`:
+Copy the example file and put in where your dataset is:
+
+```bash
+cp configs/paths.example.yaml configs/paths.yaml
+nano configs/paths.yaml          # change the two /path/to/dataset lines, then Ctrl+O, Enter, Ctrl+X
+```
 
 ```yaml
-dataset_root: /ibex/project/<project>/<dataset>            # images/ and videos/ are under here
-all_labels_csv: /ibex/project/<project>/<dataset>/all_labels.csv
+dataset_root: /path/to/dataset                        # the dataset folder: images/ and videos/ are under here
+all_labels_csv: /path/to/dataset/all_labels.csv       # the item list, one row per item
 ```
+
+`configs/paths.yaml` is **kept out of git** (it is in `.gitignore`), so the real data location
+is never published. Each person who clones the repo makes their own.
 
 **4. Download the model (optional, saves time on the first run)**
 
@@ -228,15 +236,18 @@ Every command below uses these names, so you only type them once per terminal. C
 text after `=` to suit your run, then paste the three lines into the terminal:
 
 ```bash
-RUN=natural_v5                                            # a name you choose for this run (letters, numbers, _ only)
-DATA=/ibex/project/c2320/content_detection_dataset        # the dataset folder: it holds images/, videos/ and the item list
-CSV=$DATA/all_labels.csv                                  # the dataset's item list (one row per item)
+RUN=natural_v5                                                  # a name you choose for this run (letters, numbers, _ only)
+DATA=$(awk '/^dataset_root:/ {print $2}' configs/paths.yaml)    # the dataset folder, read from configs/paths.yaml
+CSV=$DATA/all_labels.csv                                        # the dataset's item list (one row per item)
 ```
+
+`DATA` is read from your own `configs/paths.yaml` (see [Setup](#setup-once)), so you do not
+type the location. For another dataset, set it by hand instead, e.g. `DATA=/path/to/other_dataset`.
 
 | Name | What it is | Example | Where it comes from |
 | --- | --- | --- | --- |
 | `RUN` | the results folder for this run, `results/$RUN/` | `natural_v5` | you choose it; a new name for each new run |
-| `DATA` | the dataset folder, with `images/` and `videos/` inside | `/ibex/project/c2320/content_detection_dataset` | where the dataset is stored on Ibex |
+| `DATA` | the dataset folder, with `images/` and `videos/` inside | `/path/to/dataset` | `dataset_root` in your `configs/paths.yaml` |
 | `CSV` | the dataset's item list | `$DATA/all_labels.csv` | the CSV inside the dataset folder |
 | `JOB_ID` | the number of a job you submitted | `41234567` | printed by `sbatch` (`Submitted batch job 41234567`), or shown by `squeue -u $USER` |
 
@@ -244,6 +255,8 @@ CSV=$DATA/all_labels.csv                                  # the dataset's item l
 
 If you open a new terminal, paste the three lines again: the names are forgotten when the
 terminal closes. Check them with `echo $RUN $DATA $CSV`.
+
+If `echo $DATA` prints nothing, `configs/paths.yaml` is missing: make it as in Setup step 3.
 
 Steps 1 and 3 need the **tools environment** (see [Setup](#setup-once)):
 

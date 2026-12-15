@@ -11,8 +11,8 @@ Usage:
   python evaluation/sample.py --name sample                     (400 items, dataset from configs/paths.yaml)
   python evaluation/sample.py --name sample --n 1000 --video-top-up 20
   python evaluation/sample.py --name new_data --n 0 \
-      --csv /ibex/project/<project>/<dataset>/all_labels.csv \
-      --root /ibex/project/<project>/<dataset>             (every item of another dataset)
+      --csv /path/to/dataset/all_labels.csv \
+      --root /path/to/dataset             (every item of another dataset)
 """
 import argparse
 from pathlib import Path
@@ -38,6 +38,9 @@ def main():
     args = ap.parse_args()
 
     paths = default_paths()
+    if not (args.csv or paths.get("all_labels_csv")) or not (args.root or paths.get("dataset_root")):
+        sys.exit("no dataset given: pass --csv and --root, or make configs/paths.yaml "
+                 "(cp configs/paths.example.yaml configs/paths.yaml, then edit the two paths)")
     csv = Path(args.csv or paths["all_labels_csv"])
     root = Path(args.root or paths["dataset_root"])
     if not csv.is_file():

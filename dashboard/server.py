@@ -26,7 +26,7 @@ from pydantic import BaseModel
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from evaluation.dataset_facts import compute_facts  # noqa: E402
-from evaluation.dataset_info import dataset_root_for, read_info, write_info  # noqa: E402
+from evaluation.dataset_info import dataset_root_for, default_paths, read_info, write_info  # noqa: E402
 
 RESULTS = ROOT / "results"
 STATIC = Path(__file__).parent / "static"
@@ -258,7 +258,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    paths = load_yaml("paths.yaml")
+    paths = default_paths()
     info = model_info()
     out = []
     for f in results_folders():

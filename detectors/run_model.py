@@ -120,7 +120,7 @@ def main():
     data_root = Path(dataset_root_for(Path(args.items).parent))
     if not data_root.is_dir():
         sys.exit(f"dataset folder not found: {data_root}  (fix 'root' in {Path(args.items).parent / 'dataset.yaml'})")
-    paths, models = load_yaml("paths.yaml"), load_yaml("models.yaml")
+    models = load_yaml("models.yaml")
     args.model = args.model or models["active_model"]
     if args.model in ("common", "active_model") or args.model not in models:
         sys.exit(f"unknown model {args.model!r}: add it to configs/models.yaml")
