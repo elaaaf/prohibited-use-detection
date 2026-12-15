@@ -7,8 +7,8 @@ short description of sample items, and the first words of some text items. It ne
 Saved as results/<name>/summary_<model>.md.
 
 Runs on a GPU node (see slurm/summarise.sh):
-  python evaluation/summarise.py --name sample
-  python evaluation/summarise.py --name sample --model <key>
+  python evaluation/summarise.py --name my_run
+  python evaluation/summarise.py --name my_run --model <key>
 """
 import argparse
 import re

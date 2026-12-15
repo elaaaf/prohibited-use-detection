@@ -9,8 +9,8 @@ Needs labels in items.csv (it logs the scores). For each model it logs:
   - a per-item table "items.json": question, response, label, outcome (browse it in the UI)
   - with --traces: one MLflow trace per model answer (question -> response view)
 
-Usage: python evaluation/log_mlflow.py --results-dir results/sample
-       python evaluation/log_mlflow.py --results-dir results/sample --traces --run-tag prompt_v3
+Usage: python evaluation/log_mlflow.py --results-dir results/my_run
+       python evaluation/log_mlflow.py --results-dir results/my_run --traces --run-tag prompt_v3
 View: sbatch slurm/mlflow_ui.sh
 """
 import argparse

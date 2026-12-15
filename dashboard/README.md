@@ -37,7 +37,7 @@ To run it by hand instead: `python dashboard/server.py --port 8700`.
   **name and type** from `configs/models.yaml`, so nothing about the model is fixed in the code.
   The dashboard remembers your last choice.
 - **⚙ Dataset location** (bottom left): where the open dataset's images and videos are on
-  Ibex. Each dataset remembers its own location (saved by `evaluation/sample.py` in the
+  Ibex. Each dataset remembers its own location (saved by `evaluation/prepare.py` in the
   results folder's `dataset.yaml`). If a dataset moves, change it here and save; it is saved
   for everyone. The Data list warns when a dataset's folder can't be found.
 

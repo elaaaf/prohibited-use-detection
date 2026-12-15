@@ -8,12 +8,12 @@
 #SBATCH --output=results/logs/run_model_%j.out
 # Runs the model from configs/models.yaml (active_model) on one results folder.
 # Submit from the repo root:
-#   sbatch slurm/run_model.sh sample                  (results/sample/items.csv)
-#   sbatch slurm/run_model.sh sample --limit 10       (quick test on 10 items)
-#   sbatch slurm/run_model.sh sample --model <key>    (another model from models.yaml)
+#   sbatch slurm/run_model.sh my_run                  (results/my_run/items.csv)
+#   sbatch slurm/run_model.sh my_run --limit 10       (quick test on 10 items)
+#   sbatch slurm/run_model.sh my_run --model <key>    (another model from models.yaml)
 set -eo pipefail   # (no -u: module scripts can trip over unset variables)
 cd "$SLURM_SUBMIT_DIR"
-NAME="${1:?give a results folder name, e.g. sample}"; shift
+NAME="${1:?give a results folder name, e.g. my_run}"; shift
 
 # Environment routine: load Python, clear PYTHONPATH, activate the venv
 module load python/3.12.1

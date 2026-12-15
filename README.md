@@ -139,7 +139,7 @@ detectors/
   prompts/
     lc27_prompt.txt     the instructions given to the model
 evaluation/
-  sample.py             picks the items to run on
+  prepare.py            prepares a run: the items to check and where the dataset is
   metrics.py            scoring against labels, and the category rules
   report.py             prints the results
   log_mlflow.py         optional: keeps a record of each run in MLflow
@@ -264,27 +264,28 @@ Steps 1 and 3 need the **tools environment** (see [Setup](#setup-once)):
 module load python/3.12.1; unset PYTHONPATH; source /ibex/user/$USER/venvs/eval-tools/bin/activate
 ```
 
-### 1. Pick the items (tools environment)
-
-A random sample of 400 items, plus 20 extra videos:
+### 1. Prepare the run (tools environment)
 
 ```bash
-python evaluation/sample.py --name $RUN --n 400 --video-top-up 20 --csv $CSV --root $DATA
+python evaluation/prepare.py --name $RUN --csv $CSV --root $DATA
 ```
 
-Every item in the dataset (use this for a new dataset):
+This uses **every item** in the dataset. The item list needs three columns: `ID`, `modality`
+(`text`, `image` or `video`) and `content` (see [Dataset format](#dataset-format)).
+
+**Optional: try a smaller random sample first**, for example 200 items, before running the
+whole dataset:
 
 ```bash
-python evaluation/sample.py --name $RUN --n 0 --csv $CSV --root $DATA
+python evaluation/prepare.py --name ${RUN}_test --n 200 --csv $CSV --root $DATA
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--name` | the results folder name (`$RUN`); required |
-| `--n` | how many random items; `0` = every item |
-| `--video-top-up` | extra random videos, because videos are usually a small share |
-| `--seed` | random seed (default 11): the same seed draws the same sample again |
-| `--exclude` | an `items.csv` from an earlier run whose items to leave out, e.g. `--exclude results/natural_v4/items.csv` |
+| `--n` | how many random items to take; leave it out to use every item |
+| `--seed` | with `--n`: the same seed picks the same items again (default 11) |
+| `--exclude` | `items.csv` files from earlier runs; their items are left out, so you only check new ones |
 | `--csv` | the item list (`$CSV`); if left out, `all_labels_csv` from `configs/paths.yaml` |
 | `--root` | the dataset folder (`$DATA`); if left out, `dataset_root` from `configs/paths.yaml` |
 
@@ -296,7 +297,7 @@ python evaluation/sample.py --name $RUN --n 0 --csv $CSV --root $DATA
 
 ### 2. Run the model (GPU job, no environment needed)
 
-First a quick test on 10 items, then the full run:
+First a quick test on the first 10 items, then the full run:
 
 ```bash
 sbatch slurm/run_model.sh $RUN --limit 10     # quick test
@@ -397,10 +398,10 @@ found, what the reviewers decided, and the AI summary), the **decisions** (CSV),
 
 ## Output files
 
-Everything for one run is under `results/<name>/`:
+Everything for one run is under `results/$RUN/` (the name from step 0):
 
 ```
-results/sample/
+results/my_run/
   items.csv                  the items (from step 1)
   dataset.yaml               where the dataset lives: item list and folder (from step 1)
   predictions/qwen.csv       the model's answers (from step 2)
@@ -483,7 +484,7 @@ qwen:
 
 **`configs/paths.yaml`**: the **default** `dataset_root` and `all_labels_csv` (see
 [Setup](#setup-once)). Each results folder can have its own in `dataset.yaml`, written by
-`sample.py --csv --root`; it takes priority, so several datasets in different places work side
+`prepare.py --csv --root`; it takes priority, so several datasets in different places work side
 by side.
 
 **Job settings** are at the top of each `slurm/*.sh` file (GPU, memory, time limit).

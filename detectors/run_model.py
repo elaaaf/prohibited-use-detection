@@ -8,7 +8,7 @@ vLLM version and a fingerprint of the prompt (for the audit).
 Resumable: items already in the output file are skipped.
 
 Usage (on a GPU node, see slurm/run_model.sh):
-  python detectors/run_model.py --items results/sample/items.csv --out-dir results/sample/predictions
+  python detectors/run_model.py --items results/my_run/items.csv --out-dir results/my_run/predictions
   python detectors/run_model.py --items ... --out-dir ... --limit 10      (quick test)
   python detectors/run_model.py --model <key> ...                         (another model from models.yaml)
 """
@@ -109,12 +109,12 @@ def parse(raw):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default=None, help="a model key from configs/models.yaml (default: active_model)")
-    ap.add_argument("--items", required=True, help="CSV with ID, modality, content (see evaluation/sample.py)")
+    ap.add_argument("--items", required=True, help="CSV with ID, modality, content (see evaluation/prepare.py)")
     ap.add_argument("--out-dir", required=True, help="folder for <model>.csv")
     ap.add_argument("--limit", type=int, default=None, help="only the first N new items (testing)")
     args = ap.parse_args()
 
-    # the dataset's own folder, saved with the items by evaluation/sample.py (else configs/paths.yaml)
+    # the dataset's own folder, saved with the items by evaluation/prepare.py (else configs/paths.yaml)
     sys.path.insert(0, str(ROOT))
     from evaluation.dataset_info import dataset_root_for
     data_root = Path(dataset_root_for(Path(args.items).parent))

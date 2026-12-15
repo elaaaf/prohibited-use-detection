@@ -5,7 +5,7 @@ Every results folder can hold a small dataset.yaml that remembers the dataset it
     csv:  /path/to/dataset/all_labels.csv   # the list of items
     root: /path/to/dataset                  # where images/ and videos/ are
 
-It is written by evaluation/sample.py (--csv, --root), and can be changed later if the
+It is written by evaluation/prepare.py (--csv, --root), and can be changed later if the
 dataset moves (edit the file, or use Settings on the dashboard). Folders without one fall
 back to configs/paths.yaml.
 

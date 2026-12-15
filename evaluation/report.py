@@ -6,8 +6,8 @@ accuracy, reviewer workload, notes and errors.
 Without labels (a new dataset): how many items were flagged, how many were notes, and errors.
 
 Usage:
-  python evaluation/report.py results/sample
-  python evaluation/report.py results/sample --notes 10      (also show 10 example notes)
+  python evaluation/report.py results/my_run
+  python evaluation/report.py results/my_run --notes 10      (also show 10 example notes)
 """
 import argparse
 import sys
