@@ -220,90 +220,138 @@ module load python/3.12.1; unset PYTHONPATH; source /ibex/user/$USER/venvs/eval-
 
 ## Running the pipeline
 
-All commands are run from the repo root. `sample` is the name of the results folder; use
-any name (for example `dataset_dec`).
+All commands run **on Ibex, from the repo folder** (`cd ~/prohibited-use-detection`).
+
+### 0. Set your names once (copy, edit, paste)
+
+Every command below uses these names, so you only type them once per terminal. Change the
+text after `=` to suit your run, then paste the three lines into the terminal:
+
+```bash
+RUN=natural_v5                                            # a name you choose for this run (letters, numbers, _ only)
+DATA=/ibex/project/c2320/content_detection_dataset        # the dataset folder: it holds images/, videos/ and the item list
+CSV=$DATA/all_labels.csv                                  # the dataset's item list (one row per item)
+```
+
+| Name | What it is | Example | Where it comes from |
+| --- | --- | --- | --- |
+| `RUN` | the results folder for this run, `results/$RUN/` | `natural_v5` | you choose it; a new name for each new run |
+| `DATA` | the dataset folder, with `images/` and `videos/` inside | `/ibex/project/c2320/content_detection_dataset` | where the dataset is stored on Ibex |
+| `CSV` | the dataset's item list | `$DATA/all_labels.csv` | the CSV inside the dataset folder |
+| `JOB_ID` | the number of a job you submitted | `41234567` | printed by `sbatch` (`Submitted batch job 41234567`), or shown by `squeue -u $USER` |
+
+`JOB_ID` is not set in the terminal: wherever a command says `JOB_ID`, type the number instead.
+
+If you open a new terminal, paste the three lines again: the names are forgotten when the
+terminal closes. Check them with `echo $RUN $DATA $CSV`.
+
+Steps 1 and 3 need the **tools environment** (see [Setup](#setup-once)):
+
+```bash
+module load python/3.12.1; unset PYTHONPATH; source /ibex/user/$USER/venvs/eval-tools/bin/activate
+```
 
 ### 1. Pick the items (tools environment)
 
+A random sample of 400 items, plus 20 extra videos:
+
 ```bash
-python evaluation/sample.py --name sample --n 400 --video-top-up 20
+python evaluation/sample.py --name $RUN --n 400 --video-top-up 20 --csv $CSV --root $DATA
 ```
 
-For another dataset, give its item list and folder; they are saved with the results, so
-every later step (model run, summary, dashboard) finds the right images and videos:
+Every item in the dataset (use this for a new dataset):
 
 ```bash
-python evaluation/sample.py --name new_data --n 0 \
-    --csv /ibex/project/<project>/<dataset>/all_labels.csv \
-    --root /ibex/project/<project>/<dataset>
+python evaluation/sample.py --name $RUN --n 0 --csv $CSV --root $DATA
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--name` | results folder name (required) |
-| `--n` | number of random items; `0` = every item in the dataset |
-| `--video-top-up` | extra random videos, because video is usually a small share |
-| `--seed` | random seed (default 11), so the same sample can be drawn again |
-| `--exclude` | `items.csv` files whose items to leave out |
-| `--csv` | the dataset's item list (default: `all_labels_csv` in `configs/paths.yaml`) |
-| `--root` | the folder with the dataset's `images/` and `videos/` (default: `dataset_root`) |
+| `--name` | the results folder name (`$RUN`); required |
+| `--n` | how many random items; `0` = every item |
+| `--video-top-up` | extra random videos, because videos are usually a small share |
+| `--seed` | random seed (default 11): the same seed draws the same sample again |
+| `--exclude` | an `items.csv` from an earlier run whose items to leave out, e.g. `--exclude results/natural_v4/items.csv` |
+| `--csv` | the item list (`$CSV`); if left out, `all_labels_csv` from `configs/paths.yaml` |
+| `--root` | the dataset folder (`$DATA`); if left out, `dataset_root` from `configs/paths.yaml` |
 
-Writes `results/sample/items.csv` and `results/sample/dataset.yaml` (where the dataset lives).
+**Result:** `results/$RUN/items.csv` (the chosen items) and `results/$RUN/dataset.yaml`
+(where the dataset lives, so later steps find the images and videos).
 
-**If a dataset moves**, change `root:` in that results folder's `dataset.yaml`, or use
-**⚙ Dataset location** on the dashboard.
+**If the dataset moves later:** change `root:` in `results/$RUN/dataset.yaml`, or use
+**Dataset location** (gear icon, bottom left) on the dashboard.
 
-### 2. Run the model (GPU job)
+### 2. Run the model (GPU job, no environment needed)
+
+First a quick test on 10 items, then the full run:
 
 ```bash
-sbatch slurm/run_model.sh sample --limit 10    # quick test on 10 items first
-sbatch slurm/run_model.sh sample               # all items
+sbatch slurm/run_model.sh $RUN --limit 10     # quick test
+sbatch slurm/run_model.sh $RUN                # all items
 ```
 
-- Needs one A100 80GB (the script asks for it).
-- Progress: `results/logs/run_model_<jobid>.out`.
-- Writes `results/sample/predictions/qwen.csv`.
-- If the job is cut off, submit the same command again: it carries on where it stopped.
-- At the end it writes the AI summary for the dashboard (`results/sample/summary_qwen.md`).
-  To write it again on its own: `sbatch slurm/summarise.sh sample`.
-- To use a different model for one run: `sbatch slurm/run_model.sh sample --model <key>`.
+Each `sbatch` prints `Submitted batch job JOB_ID`. To follow progress, put that number in:
+
+```bash
+squeue -u $USER                               # R = running, PD = waiting for a GPU
+tail -f results/logs/run_model_JOB_ID.out     # e.g. results/logs/run_model_41234567.out (Ctrl+C to stop watching)
+```
+
+- Needs one A100 80GB; the script asks for it.
+- **Result:** `results/$RUN/predictions/qwen.csv` (one answer per item). `qwen` is the model's
+  key in `configs/models.yaml`.
+- If the job is cut off, run the same `sbatch` line again: it carries on where it stopped.
+- At the end of the full run it writes the AI summary for the dashboard
+  (`results/$RUN/summary_qwen.md`). To write the summary again on its own:
+  `sbatch slurm/summarise.sh $RUN`.
+- To use another model for one run, add its key from `configs/models.yaml`:
+  `sbatch slurm/run_model.sh $RUN --model nemotron`.
 
 ### 3. See the results (tools environment)
 
 ```bash
-python evaluation/report.py results/sample --notes 5
+python evaluation/report.py results/$RUN --notes 5
 ```
 
 - **With labels** in `items.csv`: recall, precision, F1, false alarms, accuracy, reviewer
   workload, notes and errors, overall and per type.
 - **Without labels** (a new dataset): how many items were violations, notes and clear, and
   the share sent to review.
-- `--notes 5` also prints five example notes per model.
+- `--notes 5` also prints five example notes.
 
-**Optional: keep a record in MLflow**
+**Optional: keep a record in MLflow** (needs labels, since it logs the scores). `--run-tag`
+is any short label you choose to find the run later, e.g. the prompt version:
 
 ```bash
-python evaluation/log_mlflow.py --results-dir results/sample --run-tag prompt_v3
-python evaluation/log_mlflow.py --results-dir results/sample --traces   # also one trace per answer
-sbatch slurm/mlflow_ui.sh       # then follow the instructions in its log
+python evaluation/log_mlflow.py --results-dir results/$RUN --run-tag prompt_v3
+python evaluation/log_mlflow.py --results-dir results/$RUN --traces     # also one trace per answer
+sbatch slurm/mlflow_ui.sh                                               # then follow the instructions in its log
 ```
 
-MLflow needs labels, since it logs the scores.
+### 4. Review the flagged items (dashboard)
 
-### 4. Review the flagged items
+**On Ibex**, start the dashboard and read its log (put in the number `sbatch` printed):
 
 ```bash
 sbatch slurm/dashboard.sh
-cat results/logs/dashboard_<jobid>.out
+cat results/logs/dashboard_JOB_ID.out          # e.g. results/logs/dashboard_41234567.out
 ```
 
-The log prints two things:
+The log prints a ready-made line to copy. **Do not type it yourself**: the port and node
+change every time. It looks like this:
 
-1. An `ssh -N -L <port>:<node>:<port> <user>@ilogin.ibex.kaust.edu.sa` command. Run it **on
-   your laptop** in a new terminal and leave it open.
-2. An address like `http://localhost:8731`. Open it in your browser.
+```
+ssh -N -L 8734:gpu212-14:8734 yourname@ilogin.ibex.kaust.edu.sa
+```
 
-The page stays up for 4 hours, or until `scancel <jobid>`.
+**On your laptop**, open a new terminal, paste that line, and enter your password. It shows
+nothing while it works; leave it open.
+
+**In your browser**, open the address from the same log, e.g. `http://localhost:8734`
+(the number is the port from the ssh line). In the dashboard, click **Data** and choose
+your run (the `RUN` name from step 0).
+
+The dashboard stays up for 8 hours, or until you stop it with `scancel JOB_ID`.
 
 ---
 
