@@ -45,9 +45,10 @@ def dataset_root_for(results_dir):
     return str(read_info(results_dir).get("root") or default_paths().get("dataset_root", ""))
 
 
-def write_info(results_dir, csv=None, root=None):
+def write_info(results_dir, csv=None, root=None, extra=None):
     """Create or update dataset.yaml, keeping fields that are not given."""
     info = read_info(results_dir)
+    info.update(extra or {})
     if csv is not None:
         info["csv"] = str(csv)
     if root is not None:

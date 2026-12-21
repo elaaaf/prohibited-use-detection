@@ -220,6 +220,50 @@ If the dataset moves later, change `root:` in `results/$RUN/dataset.yaml`, or us
 
 </details>
 
+#### From a Hugging Face dataset (Check 5 sample inspection)
+
+Instead of a local item list, give the dataset's Hugging Face name. The dataset is
+**streamed**, so only the sampled records are downloaded, and the sample size follows
+Check 5 of the datasets checklist:
+
+| Dataset size | Sample |
+| --- | --- |
+| ≤ 10,000 records | 1% |
+| ≤ 100,000 records | 0.1% |
+| larger | 0.1% by default; set another share with `--rate` |
+
+```bash
+python evaluation/prepare_hf.py --name $RUN --dataset owner/name
+```
+
+- Run it on a **login node** (it needs the internet), in the tools environment.
+- Images and videos are saved in `results/$RUN/media/`; text goes straight into `items.csv`.
+  Then carry on with step 2 as usual.
+- It prints the sampling method in one line, ready for the Check 5 note; the same line is
+  saved as `check5_method` in `results/$RUN/dataset.yaml`, with the dataset name, split and size.
+- Gated or private datasets: run `hf auth login` once, or set `HF_TOKEN`.
+- **Or use the dashboard:** the download icon (bottom left) opens a form with boxes for the
+  dataset name and the token. The token is used for that download only and is never saved.
+  The node the dashboard runs on needs internet access for this.
+
+<details>
+<summary><b>All options</b></summary>
+
+| Option | Meaning |
+| --- | --- |
+| `--dataset` | the Hugging Face name, e.g. `owner/name`; required |
+| `--config` | the configuration (subset), if the dataset has several (it lists them) |
+| `--split` | the split to sample (default `train`) |
+| `--column` | the column to check (default: the first image or video column, else a text column such as `text`) |
+| `--id-col`, `--label-col`, `--category-col` | columns to use as `ID`, `label` (`good` / `not_good`) and `category` |
+| `--n` | sample exactly this many records instead of the Check 5 size |
+| `--rate` | the share to sample, e.g. `0.0005`, instead of the Check 5 scale |
+| `--total` | the number of records, if it cannot be looked up |
+| `--seed` | the same seed picks the same records again (default 11) |
+| `--method` | `exact` (default): a true random sample, but streams up to the last chosen record; `shuffle`: much faster on very large datasets, random only within a 10,000-record buffer |
+
+</details>
+
 ### 2. Run the model
 
 This is a GPU job, so it goes in the queue. No environment is needed.
@@ -311,6 +355,8 @@ The dashboard stays up for 8 hours, or until `scancel JOB_ID`.
 - **Review queue**: each flagged item with its content (the evidence words highlighted), the
   model's answer and reasoning. The reviewer edits the category, score or reason if needed,
   then clicks **Approve** (prohibited) or **Reject** (false alarm). It saves straight away.
+- **Sample a Hugging Face dataset** (download icon, bottom left): dataset name, token and run
+  name; it streams a Check 5 sample into a new results folder, ready for step 2.
 - **Download**: the review report as a PDF with charts, the decisions (CSV), and all figures (CSV).
 
 Full guide: [`dashboard/README.md`](dashboard/README.md).
@@ -512,6 +558,7 @@ detectors/
     lc27_prompt.txt     the instructions given to the model
 evaluation/
   prepare.py            step 1: the items to check and where the dataset is
+  prepare_hf.py         step 1 from a Hugging Face dataset: streams a Check 5 sample
   report.py             step 3: prints the results
   metrics.py            scoring against labels, and the category rules
   dataset_facts.py      dataset statistics for the dashboard and the AI summary

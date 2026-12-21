@@ -239,6 +239,11 @@ mark { background: linear-gradient(transparent 55%, rgba(241, 143, 0, 0.35) 55%)
 .ch-model { height: 28px; border: 1px solid var(--line-strong); background: var(--card); border-radius: 6px; padding: 0 10px; font-size: 12px; cursor: pointer; }
 .ch-model.on { background: var(--teal-ink); border-color: var(--teal-ink); color: #fff; }
 .ch-model small { opacity: .75; margin-left: 4px; }
+#hf .dialog { max-height: 90vh; overflow: auto; }
+.hf-more { margin-top: 12px; }
+.hf-log { margin: 12px 0 0; max-height: 160px; overflow: auto; background: var(--raised); border-radius: var(--r-ctl);
+  padding: 8px 12px; font: 11px/16px "IBM Plex Mono", monospace; white-space: pre-wrap; }
+.hf-next { margin-top: 12px; font-size: 13px; line-height: 20px; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: #fff;
   border-radius: var(--r-ctl); padding: 10px 16px; z-index: 60; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
 

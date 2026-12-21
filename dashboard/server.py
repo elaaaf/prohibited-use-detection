@@ -12,6 +12,8 @@ import fcntl
 import io
 import json
 import sys
+import threading
+import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -300,6 +302,63 @@ def set_dataset_root(c: RootChange):
     write_info(d, root=root.resolve())
     _facts.cache_clear()
     return {"ok": True, "root": str(root.resolve()), "info": read_info(d)}
+
+
+# ------------------------------------------------------------------ sample a Hugging Face dataset (Check 5)
+class HFSample(BaseModel):
+    name: str
+    dataset: str
+    token: str = ""        # used for this download only: kept in memory, never saved or logged
+    config: str = ""
+    split: str = "train"
+    column: str = ""
+    n: int = 0
+    method: str = "exact"
+
+
+HF_JOBS = {}               # job id -> {"state", "log", "result", "error"}
+HF_LOCK = threading.Lock()
+
+
+def _hf_worker(job, req):
+    from evaluation.prepare_hf import PrepareError, prepare
+    hide = (lambda t: t.replace(req.token, "***")) if req.token else (lambda t: t)
+
+    def log(line):
+        with HF_LOCK:
+            job["log"].append(hide(str(line)))
+    try:
+        job["result"] = prepare(req.name, req.dataset.strip(), config=req.config.strip() or None,
+                                split=req.split.strip() or "train", column=req.column.strip() or None,
+                                n=max(req.n, 0), method=req.method, token=req.token.strip() or None, log=log)
+        job["state"] = "done"
+    except PrepareError as e:
+        job["error"], job["state"] = hide(str(e)), "failed"
+    except Exception as e:  # unexpected: show it, the person may still fix it (for example the network)
+        job["error"], job["state"] = hide(f"{type(e).__name__}: {e}"), "failed"
+
+
+@app.post("/api/hf_sample")
+def hf_sample(req: HFSample):
+    """Start streaming a Check 5 sample of a Hugging Face dataset into results/<name>/."""
+    if (RESULTS / req.name / "items.csv").exists():
+        raise HTTPException(400, f"results/{req.name} already exists: choose another run name")
+    with HF_LOCK:
+        if any(j["state"] == "running" and j["name"] == req.name for j in HF_JOBS.values()):
+            raise HTTPException(400, f"a sample for {req.name} is already being made")
+        job_id = uuid.uuid4().hex[:12]
+        HF_JOBS[job_id] = job = {"name": req.name, "state": "running", "log": [], "result": None, "error": ""}
+    threading.Thread(target=_hf_worker, args=(job, req), daemon=True).start()
+    return {"job": job_id}
+
+
+@app.get("/api/hf_sample/status")
+def hf_sample_status(job: str):
+    j = HF_JOBS.get(job)
+    if not j:
+        raise HTTPException(404, "no such job (the dashboard may have restarted)")
+    with HF_LOCK:
+        return {k: (list(v) if k == "log" else v) for k, v in j.items()}
 
 
 @app.get("/api/overview")

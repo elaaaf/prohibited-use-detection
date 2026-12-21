@@ -34,6 +34,12 @@ It stays up for 8 hours, or until `scancel JOB_ID`. To run it by hand instead:
 - **Dataset location** (gear icon, bottom left) shows where the open run's images and videos
   are. If the dataset moves, change it here and save; it is saved for everyone. The Data list
   warns when a run's folder can't be found.
+- **Sample a Hugging Face dataset** (download icon, bottom left): type the dataset name
+  (`owner/name`), a Hugging Face token if the dataset is gated or private, and a run name.
+  It streams a random sample sized by Check 5 into `results/<run name>/` and shows its
+  progress. The token is used for that download only: it is not saved or logged. Then run
+  the model on it (`sbatch slurm/run_model.sh <run name>`); it appears under **Data** once
+  the model has finished. The dashboard's node needs internet access for this.
 - Model names and types come from `configs/models.yaml`, so nothing about the model is fixed
   in the code.
 

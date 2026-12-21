@@ -38,6 +38,7 @@ const typeLabel = (t) => ({ text: "Text", image: "Image", video: "Video" }[t] ||
 
 // ------------------------------------------------------------ start
 async function init() {
+  setupHF();
   try {
     S.config = await api("/api/config");
   } catch (e) { showError("Could not load the settings: " + e.message); return; }
@@ -453,6 +454,51 @@ function setupSettings() {
       Object.assign(folderInfo(), { root: r.root, root_ok: true });
       $("settings").classList.add("hidden"); toast("Dataset location saved"); setView(S.view);
     } catch (e) { $("s-err").textContent = e.message; $("s-err").classList.remove("hidden"); }
+  };
+}
+
+// ------------------------------------------------------------ sample a Hugging Face dataset (Check 5)
+function setupHF() {
+  const close = () => { $("hf").classList.add("hidden"); $("hf-token").value = ""; };  // never keep the token
+  $("open-hf").onclick = () => {
+    if (!setupHF.running) ["hf-log", "hf-err", "hf-next"].forEach((id) => $(id).classList.add("hidden"));
+    $("hf").classList.remove("hidden"); $("hf-dataset").focus();
+  };
+  $("hf-close").onclick = $("hf-cancel").onclick = close;
+  $("hf-dataset").oninput = () => {  // suggest a run name from the dataset name
+    if ($("hf-name").dataset.touched) return;
+    $("hf-name").value = $("hf-dataset").value.split("/").pop().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase();
+  };
+  $("hf-name").oninput = () => ($("hf-name").dataset.touched = "1");
+  $("hf-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (setupHF.running) return;
+    const body = {
+      name: $("hf-name").value.trim(), dataset: $("hf-dataset").value.trim(), token: $("hf-token").value.trim(),
+      config: $("hf-config").value.trim(), split: $("hf-split").value.trim() || "train", column: $("hf-column").value.trim(),
+      n: Number($("hf-n").value) || 0, method: $("hf-method").value,
+    };
+    $("hf-err").classList.add("hidden"); $("hf-next").classList.add("hidden");
+    $("hf-log").textContent = "Starting…"; $("hf-log").classList.remove("hidden");
+    let job;
+    try {
+      job = (await api("/api/hf_sample", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).job;
+    } catch (err) { $("hf-log").classList.add("hidden"); $("hf-err").textContent = err.message; $("hf-err").classList.remove("hidden"); return; }
+    $("hf-token").value = "";
+    setupHF.running = true; $("hf-start").disabled = true; $("hf-start").textContent = "Sampling…";
+    const poll = async () => {
+      let st;
+      try { st = await api("/api/hf_sample/status?" + qs({ job })); } catch (err) { st = { state: "failed", log: [], error: err.message }; }
+      if (st.log.length) { $("hf-log").textContent = st.log.join("\n"); $("hf-log").scrollTop = $("hf-log").scrollHeight; }
+      if (st.state === "running") { setTimeout(poll, 1500); return; }
+      setupHF.running = false; $("hf-start").disabled = false; $("hf-start").textContent = "Start sampling";
+      if (st.state === "failed") { $("hf-err").textContent = st.error; $("hf-err").classList.remove("hidden"); return; }
+      const r = st.result;
+      $("hf-next").innerHTML = `<b>Done:</b> ${r.items.toLocaleString()} ${esc(r.modality)} items in <code>results/${esc(r.folder)}</code>.
+        Next, on Ibex, run the model: <code>sbatch slurm/run_model.sh ${esc(r.folder)}</code>. The run appears under <b>Data</b> once it has finished.`;
+      $("hf-next").classList.remove("hidden"); toast("Sample ready");
+    };
+    poll();
   };
 }
 
