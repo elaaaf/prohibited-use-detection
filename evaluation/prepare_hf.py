@@ -46,7 +46,11 @@ class PrepareError(Exception):
     """A problem the person can fix (wrong name, missing configuration, ...)."""
 
 
-TEXT_NAMES = ("text", "content", "prompt", "caption", "question", "instruction", "sentence", "body", "document")
+TEXT_NAMES = ("text", "content", "conversations", "conversation", "messages", "dialogue", "prompt", "caption",
+              "question", "instruction", "response", "answer", "sentence", "body", "document")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff")
+VIDEO_EXT = (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v")
+COUNTS = {}  # (dataset, config, split) -> number of records counted by reading the dataset, kept while running
 
 
 def check5_rate(total):
@@ -78,8 +82,35 @@ def total_records(dataset, config, split, token):
     return None
 
 
-def pick_column(features, wanted):
-    """Which column to check, and its modality: image, video or text."""
+def _is_id(name, value):
+    v = str(value)
+    return (name.lower() in ("id", "uuid", "idx", "index", "key", "hash") or name.lower().endswith(("_id", "_idx"))
+            or bool(re.fullmatch(r"[0-9a-fA-F-]{16,}|\d+", v)))
+
+
+def _path_kind(value):
+    v = value.lower() if isinstance(value, str) else ""
+    return "image" if v.endswith(IMAGE_EXT) else "video" if v.endswith(VIDEO_EXT) else None
+
+
+def repo_file_url(dataset, path):
+    return f"https://huggingface.co/datasets/{dataset}/resolve/main/{urllib.parse.quote(path.lstrip('/'))}"
+
+
+def fetch_repo_file(dataset, path, token, head=False):
+    """A file from the dataset's repository (for datasets that list image or video paths)."""
+    req = urllib.request.Request(repo_file_url(dataset, path), method="HEAD" if head else "GET",
+                                 headers={"Authorization": f"Bearer {token}"} if token else {})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return b"" if head else r.read()
+
+
+def pick_column(features, wanted, first, dataset, token, log):
+    """Which column to check, and its modality: image, video, image_path, video_path or text.
+
+    image / video: the files are inside the dataset. image_path / video_path: the column holds file paths,
+    downloaded from the dataset's repository. Columns that only hold IDs are never chosen on their own.
+    """
     from datasets import Image, Value
     try:
         from datasets import Video
@@ -87,32 +118,68 @@ def pick_column(features, wanted):
         Video = ()
     kind = {}
     for name, f in features.items():
+        v = first.get(name)
         if isinstance(f, Image):
             kind[name] = "image"
         elif Video and isinstance(f, Video):
             kind[name] = "video"
-        elif isinstance(f, Value) and f.dtype in ("string", "large_string"):
+        elif isinstance(v, str) and _path_kind(v):
+            kind[name] = _path_kind(v) + "_path"
+        elif isinstance(v, str) or (isinstance(f, Value) and f.dtype in ("string", "large_string")):
             kind[name] = "text"
+        elif isinstance(v, (list, dict)):
+            kind[name] = "text"  # for example a conversation: shown as JSON
+
+    def path_ok(name):
+        try:
+            fetch_repo_file(dataset, first[name], token, head=True)
+            return True
+        except Exception:
+            return False
+
     if wanted:
         if wanted not in features:
             raise PrepareError(f"column '{wanted}' not found; the columns are: {', '.join(features)}")
-        return wanted, kind.get(wanted, "text")
+        k = kind.get(wanted, "text")
+        if k.endswith("_path") and not path_ok(wanted):
+            raise PrepareError(f"column '{wanted}' holds file paths (for example {first[wanted]}), but the files are "
+                               "not in the dataset's repository, so they cannot be shown; choose a text column")
+        return wanted, k
     for modality in ("image", "video"):
         for name, k in kind.items():
             if k == modality:
                 return name, modality
-    texts = [n for n, k in kind.items() if k == "text"]
+    for name, k in kind.items():
+        if k.endswith("_path"):
+            if path_ok(name):
+                return name, k
+            log(f"Note: column '{name}' holds file paths (for example {first[name]}), but those files are not in "
+                "the dataset's repository, so they cannot be shown. Checking the text instead.")
+    texts = [n for n, k in kind.items() if k == "text" and not _is_id(n, first.get(n))]
     for n in TEXT_NAMES:
         if n in texts:
             return n, "text"
-    if texts:
-        return texts[0], "text"
+    if texts:  # the column with the most text in the first record
+        return max(texts, key=lambda n: len(as_text(first.get(n)))), "text"
     raise PrepareError(f"no text, image or video column found; choose one with --column ({', '.join(features)})")
 
 
-def save_media(value, modality, item_id, media_dir):
+def count_records(ds, log, should_stop=None):
+    """Count the records by reading the dataset once (when its size is not published)."""
+    n = 0
+    for n, _ in enumerate(ds, 1):
+        if n % 25_000 == 0:
+            log(f"  counted {n:,} records…")
+            if should_stop and should_stop():
+                raise PrepareError("stopped while counting the records")
+    return n
+
+
+def save_media(value, modality, item_id, media_dir, dataset=None, token=None):
     """Write one image or video to media/ and return its path under media/."""
     data, src = (value.get("bytes"), value.get("path")) if isinstance(value, dict) else (None, None)
+    if modality.endswith("_path"):  # a path inside the dataset's repository
+        src, data, modality = value, fetch_repo_file(dataset, value, token), modality[:-5]
     if data is None and src and Path(src).is_file():
         data = Path(src).read_bytes()
     if data is None:
@@ -136,6 +203,16 @@ def save_media(value, modality, item_id, media_dir):
 def as_text(value):
     if isinstance(value, str):
         return value
+    if isinstance(value, list) and value and all(isinstance(t, dict) for t in value):
+        turns = []  # a conversation: one "speaker: text" block per turn
+        for t in value:
+            who = t.get("from") or t.get("role") or t.get("speaker")
+            said = t.get("value", t.get("content", t.get("text")))
+            if who is None or said is None:
+                break
+            turns.append(f"{who}: {said if isinstance(said, str) else json.dumps(said, ensure_ascii=False, default=str)}")
+        else:
+            return "\n\n".join(turns)
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
@@ -150,7 +227,7 @@ def lookup(dataset, config=None, split="train", token=None):
                            f"for a gated or private dataset): {e}") from None
     if config is None and len(configs) > 1:
         return {"configs": configs, "total": None, "check5": None, "rate": None}
-    total = total_records(dataset, config, split, token)
+    total = total_records(dataset, config, split, token) or COUNTS.get((dataset, config, split))
     rate = check5_rate(total) if total else None
     return {"configs": configs, "total": total, "rate": rate,
             "check5": max(1, math.ceil(total * rate)) if total else None}
@@ -183,27 +260,35 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
         if len(names) > 1:
             raise PrepareError(f"'{dataset}' has several configurations; choose one: {', '.join(names)}")
 
-    total = total or total_records(dataset, config, split, token)
+    total = total or total_records(dataset, config, split, token) or COUNTS.get((dataset, config, split))
+
+    log(f"Streaming {dataset}" + (f" [{config}]" if config else "") + f", split {split}")
+    try:
+        ds = load_dataset(dataset, config, split=split, streaming=True, token=token)
+        if ds.features is None:  # some streamed datasets only know their columns after reading the first record
+            ds = ds._resolve_features()
+        first = next(iter(ds))
+    except StopIteration:
+        raise PrepareError(f"'{dataset}', split {split} is empty") from None
+    except Exception as e:
+        raise PrepareError(f"cannot stream '{dataset}', split {split}: {e}") from None
+    log(f"Columns: {', '.join(ds.features)}")
+    column, modality = pick_column(ds.features, column, first, dataset, token, log)
+
+    if not total and (not n or method == "exact"):
+        log("The dataset does not publish its number of records: counting them (reads the dataset once)…")
+        total = count_records(ds.select_columns([column]), log, should_stop)
+        COUNTS[(dataset, config, split)] = total
+        log(f"  {total:,} records")
     if n:
         k, rate_text = n, f"fixed size ({n} records)"
     else:
-        if not total:
-            raise PrepareError("the number of records could not be looked up: give it (--total), "
-                               "or give a fixed number of records (--n)")
         rate = rate or check5_rate(total)
         k = max(1, math.ceil(total * rate))
         rate_text = f"{rate:.4%} of {total:,} records" + ("" if rate != check5_rate(total) else " (Check 5 scale)")
     if total:
         k = min(k, total)
 
-    log(f"Streaming {dataset}" + (f" [{config}]" if config else "") + f", split {split}")
-    try:
-        ds = load_dataset(dataset, config, split=split, streaming=True, token=token)
-    except Exception as e:
-        raise PrepareError(f"cannot stream '{dataset}', split {split}: {e}") from None
-    if ds.features is None:  # some streamed datasets only know their columns after reading the first record
-        ds = ds._resolve_features()
-    column, modality = pick_column(ds.features, column)
     if modality == "image":  # keep the raw file bytes: no decoding, and the file is saved as it is
         from datasets import Image
         ds = ds.cast_column(column, Image(decode=False))
@@ -214,13 +299,12 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
         if c and c not in ds.features:
             raise PrepareError(f"column '{c}' not found; the columns are: {', '.join(ds.features)}")
     ds = ds.select_columns([c for c in dict.fromkeys([column, id_col, label_col, category_col]) if c])
-    log(f"Column: {column} ({modality}).  Sample: {k:,} records, {rate_text}, method {method}")
+    log(f"Column: {column} ({modality.replace('_path', ', downloaded from the repository')}).  "
+        f"Sample: {k:,} records, {rate_text}, method {method}")
     if on_plan:
         on_plan(k)
 
     if method == "exact":
-        if not total:
-            raise PrepareError("the exact method needs the number of records: give it, or use the shuffle method")
         chosen = set(random.Random(seed).sample(range(total), k))
         last = max(chosen)
         stream = ((i, r) for i, r in enumerate(ds) if i in chosen)
@@ -231,7 +315,7 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
 
     out_dir = ROOT / "results" / name
     media_dir = out_dir / "media"
-    (media_dir / f"{modality}s" if modality != "text" else media_dir).mkdir(parents=True, exist_ok=True)
+    (media_dir / f"{modality.replace('_path', '')}s" if modality != "text" else media_dir).mkdir(parents=True, exist_ok=True)
     out = out_dir / "items.csv"
     info = {"hf_dataset": dataset, "hf_config": config, "hf_split": split, "hf_column": column,
             "total_records": total, "planned": k}
@@ -244,12 +328,13 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
             break
         item_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(rec[id_col])) if id_col else f"rec{i:09d}"
         try:
-            content = save_media(rec[column], modality, item_id, media_dir) if modality != "text" else as_text(rec[column])
+            content = (as_text(rec[column]) if modality == "text"
+                       else save_media(rec[column], modality, item_id, media_dir, dataset, token))
         except Exception as e:
             skipped += 1
             log(f"  skipped record {i}: {e}")
             continue
-        row = {"modality": modality, "ID": item_id, "content": content}
+        row = {"modality": modality.replace("_path", ""), "ID": item_id, "content": content}
         if label_col:
             row["label"] = str(rec[label_col])
         if category_col:
@@ -277,7 +362,7 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
     log(f"Saved {len(rows):,} items -> {out.relative_to(ROOT)}" + (f"  ({skipped} skipped)" if skipped else ""))
     log(f"Method (for the Check 5 note): {method_text}")
     return {"folder": name, "items": len(rows), "planned": k, "skipped": skipped, "stopped": stopped,
-            "modality": modality, "method": method_text}
+            "modality": modality.replace("_path", ""), "method": method_text}
 
 
 def main():

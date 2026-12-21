@@ -521,7 +521,7 @@ async function lookupDataset() {
       $("sp-hint").textContent = `Several configurations: choose one under More options (${r.configs.slice(0, 6).join(", ")}${r.configs.length > 6 ? ", …" : ""}).`;
       document.querySelector(".sp-more").open = true;
     } else if (r.total == null) {
-      $("sp-hint").textContent = "The number of records could not be looked up: give a number of samples.";
+      $("sp-hint").textContent = "This dataset does not publish its size: it is counted when you start (reads it once, may take a few minutes).";
     } else {
       $("sp-hint").textContent = `${r.total.toLocaleString()} records · Check 5 sample: ${r.check5.toLocaleString()} (${+(r.rate * 100).toFixed(2)}%)`;
       $("sp-n").placeholder = `Check 5: ${r.check5.toLocaleString()}`;

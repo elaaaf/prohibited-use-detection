@@ -155,6 +155,10 @@ The **sample size** follows Check 5:
 | up to 100,000 records | 0.1% |
 | larger | 0.1% (the checklist says "adjust proportionally"; type another number if needed) |
 
+If a dataset doesn't publish its size, it's counted first, which reads the dataset once and
+can take a few minutes. If a column only holds image paths and the images aren't in the
+dataset's repository, the text is shown instead, and the console says so.
+
 The dataset is **streamed**, so only the sampled records are downloaded. They're saved in
 `results/<run name>/`: images and videos in `media/`, and text in `items.csv`. The
 sampling method is written above the samples and saved as `check5_method` in
