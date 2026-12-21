@@ -35,7 +35,11 @@ cp configs/paths.example.yaml configs/paths.yaml
 nano configs/paths.yaml          # put in your dataset folder (2 lines), then Ctrl+O, Enter, Ctrl+X
 ```
 
-Then create the two Python environments: [Setup in detail](#setup-in-detail) (about 10 minutes).
+The last two lines are only for a dataset stored on Ibex; skip them if you only sample
+Hugging Face datasets.
+
+Then install uv and create the two Python environments: [Setup in detail](#setup-in-detail)
+(a few minutes).
 
 **Every run**
 
@@ -345,6 +349,31 @@ Click **Data** and choose your run.
 
 The dashboard stays up for 8 hours, or until `scancel JOB_ID`.
 
+#### Share the dashboard with another reviewer
+
+One dashboard job can serve several people at once: everyone opens it through their own SSH
+tunnel to the same node and port. Nothing else is needed on Ibex.
+
+1. **You** start the dashboard as above (`sbatch slurm/dashboard.sh`) and open its log.
+2. The log has a **TO SHARE IT** part with an `ssh` line. Send it to the other person. They
+   run it **on their own laptop**, with **their own Ibex username** in place of
+   `THEIR_IBEX_USERNAME`, enter their own Ibex password and leave the window open.
+3. They open the same address, for example `http://localhost:8734`, and choose the run under **Data**.
+
+- **They need an Ibex account.** The tunnel goes through the Ibex login node, so it only
+  works for someone who can log in to Ibex. They do **not** need access to your files: the
+  dashboard runs as you and reads your `results/` and dataset.
+- **Decisions are shared.** Both reviewers save to the same `reviews/decisions.csv`, and the
+  latest decision for an item counts. Split the work (for example by type or category
+  with the filters), so you do not decide the same item twice. The file does not record
+  who made each decision.
+- **The link works while the job runs:** 8 hours, or until `scancel JOB_ID`. For a longer
+  session, change `#SBATCH --time=08:00:00` at the top of `slurm/dashboard.sh`. If the job
+  ends, start it again and send the new `ssh` line: the node and port change every time.
+- **The dashboard has no password.** Anyone logged in to Ibex who knows the node and port
+  could open it. Send the `ssh` line only to the person you are sharing with, and stop the
+  job (`scancel JOB_ID`) when you are done.
+
 ---
 
 ## The dashboard
@@ -432,22 +461,46 @@ limits: model run 4 h (resumable), summary 30 min, dashboard 8 h, MLflow 2 h.
 
 ### Setup in detail
 
-Run once, on Ibex. The tools (preparing, scoring, dashboard) and the model need different
-packages, so they use two separate environments.
+Run once, on Ibex (a login node: it needs the internet). The Python packages are installed
+with [uv](https://docs.astral.sh/uv/), which is much faster than pip. The tools (preparing,
+scoring, dashboard) and the model need different packages, so they use two separate
+environments.
+
+**1. Install uv** (once per Ibex account; it goes in `~/.local/bin`):
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.local/bin/env                                      # use uv now, without logging in again
+echo 'export UV_CACHE_DIR=/ibex/user/$USER/uv_cache' >> ~/.bashrc
+export UV_CACHE_DIR=/ibex/user/$USER/uv_cache                # keep uv's downloads out of your small home folder
+uv --version                                                 # check it works
+```
+
+**2. Create the two environments** (from the repo folder):
 
 ```bash
 module load python/3.12.1; unset PYTHONPATH
-python -m venv /ibex/user/$USER/venvs/eval-tools          # tools environment
-source /ibex/user/$USER/venvs/eval-tools/bin/activate
-pip install -r requirements.txt
-deactivate
-python -m venv /ibex/user/$USER/venvs/vllm-cu12           # model environment (vLLM for CUDA 12.9)
-source /ibex/user/$USER/venvs/vllm-cu12/bin/activate
-pip install -r requirements-model.txt
-deactivate
+uv venv --python "$(which python3)" /ibex/user/$USER/venvs/eval-tools     # tools environment
+uv pip install --python /ibex/user/$USER/venvs/eval-tools/bin/python -r requirements.txt
+uv venv --python "$(which python3)" /ibex/user/$USER/venvs/vllm-cu12      # model environment (vLLM for CUDA 12.9)
+uv pip install --python /ibex/user/$USER/venvs/vllm-cu12/bin/python -r requirements-model.txt
 ```
 
-Then make your own `configs/paths.yaml`:
+The environments are ordinary Python environments in the same place as before, so the
+`source .../bin/activate` lines and the Slurm jobs use them as they are.
+
+**After a `git pull` that changes `requirements.txt` or `requirements-model.txt`**, install
+again (only what is missing is added):
+
+```bash
+uv pip install --python /ibex/user/$USER/venvs/eval-tools/bin/python -r requirements.txt
+uv pip install --python /ibex/user/$USER/venvs/vllm-cu12/bin/python -r requirements-model.txt
+```
+
+Environments made earlier with `python -m venv` and pip keep working: run these two lines
+once to add any new packages (for example `datasets`, for Hugging Face sampling).
+
+Then make your own `configs/paths.yaml` (only needed for a dataset stored on Ibex):
 
 ```bash
 cp configs/paths.example.yaml configs/paths.yaml
@@ -602,7 +655,9 @@ requirements-model.txt  model environment
 | Dashboard: "Image not found", or a warning in the Data list | The dataset moved: fix it in Dataset location (gear icon), or `root:` in `results/$RUN/dataset.yaml`. |
 | Dashboard looks old after an update | Reload with Cmd + Shift + R (Ctrl + Shift + R on Windows). |
 | The browser cannot connect | Check the `ssh` window is still open on your laptop and the job is still running (`squeue -u $USER`). |
-| MLflow: `No module named '_sqlite3'` | Install the tools requirements (`pysqlite3-binary`). |
+| MLflow: `No module named '_sqlite3'` | Install the tools requirements again (`uv pip install ...`, [Setup in detail](#setup-in-detail)); it adds `pysqlite3-binary`. |
+| `uv: command not found` | Run `source ~/.local/bin/env`, or log out and in again. If uv is not installed yet, see [Setup in detail](#setup-in-detail). |
+| `No module named 'datasets'` (or another package) | The environment is older than the code: run the two `uv pip install` lines in [Setup in detail](#setup-in-detail). |
 
 ---
 

@@ -1,4 +1,5 @@
 # "eval-tools" environment: sampling, scoring, MLflow and the dashboard
+# install: uv pip install --python /ibex/user/$USER/venvs/eval-tools/bin/python -r requirements.txt
 pandas
 pyyaml
 mlflow

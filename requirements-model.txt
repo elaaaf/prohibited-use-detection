@@ -1,4 +1,5 @@
 # "vllm-cu12" environment: running the model on a GPU node (A100 80GB)
+# install: uv pip install --python /ibex/user/$USER/venvs/vllm-cu12/bin/python -r requirements-model.txt
 vllm==0.32.0       # CUDA 12.9 build
 pandas
 pyyaml

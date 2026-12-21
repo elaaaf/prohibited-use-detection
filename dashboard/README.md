@@ -25,6 +25,31 @@ your password, and leave the window open.
 It stays up for 8 hours, or until `scancel JOB_ID`. To run it by hand instead:
 `python dashboard/server.py --port 8700`.
 
+### Share the dashboard with another reviewer
+
+One dashboard job can serve several people at once: everyone opens it through their own SSH
+tunnel to the same node and port. Nothing else is needed on Ibex.
+
+1. **You** start the dashboard as above (`sbatch slurm/dashboard.sh`) and open its log.
+2. The log has a **TO SHARE IT** part with an `ssh` line. Send it to the other person. They
+   run it **on their own laptop**, with **their own Ibex username** in place of
+   `THEIR_IBEX_USERNAME`, enter their own Ibex password and leave the window open.
+3. They open the same address, for example `http://localhost:8734`, and choose the run under **Data**.
+
+- **They need an Ibex account.** The tunnel goes through the Ibex login node, so it only
+  works for someone who can log in to Ibex. They do **not** need access to your files: the
+  dashboard runs as you and reads your `results/` and dataset.
+- **Decisions are shared.** Both reviewers save to the same `reviews/decisions.csv`, and the
+  latest decision for an item counts. Split the work (for example by type or category
+  with the filters), so you do not decide the same item twice. The file does not record
+  who made each decision.
+- **The link works while the job runs:** 8 hours, or until `scancel JOB_ID`. For a longer
+  session, change `#SBATCH --time=08:00:00` at the top of `slurm/dashboard.sh`. If the job
+  ends, start it again and send the new `ssh` line: the node and port change every time.
+- **The dashboard has no password.** Anyone logged in to Ibex who knows the node and port
+  could open it. Send the `ssh` line only to the person you are sharing with, and stop the
+  job (`scancel JOB_ID`) when you are done.
+
 ## Choosing the data
 
 - **Data** (top right) shows the open run and model. Click it to choose another: the list
