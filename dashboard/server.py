@@ -305,6 +305,8 @@ def set_dataset_root(c: RootChange):
 
 
 # ------------------------------------------------------------------ sample a Hugging Face dataset (Check 5)
+# The Samples page: give a dataset name and a number of samples; the records stream in and show on the
+# page as they arrive, with the log in the page's console and in this server's console (the job log).
 class HFSample(BaseModel):
     name: str
     dataset: str
@@ -312,11 +314,18 @@ class HFSample(BaseModel):
     config: str = ""
     split: str = "train"
     column: str = ""
-    n: int = 0
+    n: int = 0             # 0 = the Check 5 size
     method: str = "exact"
 
 
-HF_JOBS = {}               # job id -> {"state", "log", "result", "error"}
+class HFLookup(BaseModel):
+    dataset: str
+    token: str = ""
+    config: str = ""
+    split: str = "train"
+
+
+HF_JOBS = {}               # job id -> {"name", "state", "log", "items", "result", "error", "stop"}
 HF_LOCK = threading.Lock()
 
 
@@ -325,17 +334,44 @@ def _hf_worker(job, req):
     hide = (lambda t: t.replace(req.token, "***")) if req.token else (lambda t: t)
 
     def log(line):
+        line = hide(str(line))
+        print(f"[sample {req.name}] {line}", flush=True)   # the console: the dashboard job's log
         with HF_LOCK:
-            job["log"].append(hide(str(line)))
+            job["log"].append(line)
+
+    def on_item(row):
+        with HF_LOCK:
+            job["items"].append(_sample_row(row))
     try:
         job["result"] = prepare(req.name, req.dataset.strip(), config=req.config.strip() or None,
                                 split=req.split.strip() or "train", column=req.column.strip() or None,
-                                n=max(req.n, 0), method=req.method, token=req.token.strip() or None, log=log)
+                                n=max(req.n, 0), method=req.method, token=req.token.strip() or None, log=log,
+                                on_item=on_item, should_stop=lambda: job["stop"],
+                                on_plan=lambda k: job.update(planned=k))
         job["state"] = "done"
     except PrepareError as e:
         job["error"], job["state"] = hide(str(e)), "failed"
     except Exception as e:  # unexpected: show it, the person may still fix it (for example the network)
         job["error"], job["state"] = hide(f"{type(e).__name__}: {e}"), "failed"
+    if job["error"]:
+        log("Failed: " + job["error"])
+
+
+def _sample_row(row):
+    text = str(row.get("content", ""))
+    return {"id": str(row.get("ID", "")), "type": row.get("modality", ""), "content": text[:20000],
+            "cut": len(text) > 20000, "source": str(row.get("source", "")), "label": str(row.get("label", ""))}
+
+
+@app.post("/api/hf_lookup")
+def hf_lookup(req: HFLookup):
+    """The dataset's configurations, number of records and Check 5 sample size, before sampling."""
+    from evaluation.prepare_hf import PrepareError, lookup
+    try:
+        return lookup(req.dataset.strip(), req.config.strip() or None, req.split.strip() or "train",
+                      req.token.strip() or None)
+    except PrepareError as e:
+        raise HTTPException(400, str(e).replace(req.token, "***") if req.token else str(e))
 
 
 @app.post("/api/hf_sample")
@@ -344,21 +380,71 @@ def hf_sample(req: HFSample):
     if (RESULTS / req.name / "items.csv").exists():
         raise HTTPException(400, f"results/{req.name} already exists: choose another run name")
     with HF_LOCK:
-        if any(j["state"] == "running" and j["name"] == req.name for j in HF_JOBS.values()):
-            raise HTTPException(400, f"a sample for {req.name} is already being made")
+        if any(j["state"] == "running" for j in HF_JOBS.values()):
+            raise HTTPException(400, "a sample is already being made: wait for it, or stop it")
         job_id = uuid.uuid4().hex[:12]
-        HF_JOBS[job_id] = job = {"name": req.name, "state": "running", "log": [], "result": None, "error": ""}
+        HF_JOBS[job_id] = job = {"name": req.name, "state": "running", "log": [], "items": [],
+                                 "result": None, "error": "", "stop": False, "planned": None}
     threading.Thread(target=_hf_worker, args=(job, req), daemon=True).start()
     return {"job": job_id}
 
 
+@app.post("/api/hf_sample/stop")
+def hf_sample_stop(job: str):
+    if job not in HF_JOBS:
+        raise HTTPException(404, "no such job")
+    HF_JOBS[job]["stop"] = True
+    return {"ok": True}
+
+
 @app.get("/api/hf_sample/status")
-def hf_sample_status(job: str):
+def hf_sample_status(job: str, since: int = 0, log_since: int = 0):
+    """The job's state, with the samples and log lines added since the last call."""
     j = HF_JOBS.get(job)
     if not j:
         raise HTTPException(404, "no such job (the dashboard may have restarted)")
     with HF_LOCK:
-        return {k: (list(v) if k == "log" else v) for k, v in j.items()}
+        return {"name": j["name"], "state": j["state"], "planned": j["planned"], "result": j["result"], "error": j["error"],
+                "items": j["items"][since:], "n_items": len(j["items"]),
+                "log": j["log"][log_since:], "n_log": len(j["log"])}
+
+
+@app.get("/api/hf_sample/current")
+def hf_sample_current():
+    """The sample being made now, if any (to pick it up again after the page is reloaded)."""
+    with HF_LOCK:
+        running = [k for k, j in HF_JOBS.items() if j["state"] == "running"]
+    return {"job": running[0] if running else None}
+
+
+@app.get("/api/sample_runs")
+def sample_runs():
+    """Every results folder with items, newest first, with how it was sampled (also before the model has run)."""
+    out = []
+    if RESULTS.exists():
+        for d in RESULTS.iterdir():
+            p = items_path(d) if d.is_dir() else None
+            if not p:
+                continue
+            info = read_info(d)
+            try:
+                types = pd.read_csv(p, usecols=["modality"], dtype=str)["modality"].value_counts().to_dict()
+            except Exception:
+                types = {}
+            out.append({"name": d.name, "items": int(sum(types.values())), "types": types,
+                        "dataset": info.get("hf_dataset") or "", "method": info.get("check5_method") or "",
+                        "has_model": bool(available_models(d)), "mtime": p.stat().st_mtime})
+    return sorted(out, key=lambda r: -r["mtime"])
+
+
+@app.get("/api/sample_items")
+def sample_items(folder: str):
+    d = folder_path(folder)
+    p = items_path(d)
+    if not p:
+        raise HTTPException(404, f"no items in {folder}")
+    rows = pd.read_csv(p, dtype=str).fillna("")
+    return {"items": [_sample_row(r) for r in rows.to_dict("records")], "info": read_info(d)}
 
 
 @app.get("/api/overview")

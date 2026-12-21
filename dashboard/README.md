@@ -59,12 +59,16 @@ tunnel to the same node and port. Nothing else is needed on Ibex.
 - **Dataset location** (gear icon, bottom left) shows where the open run's images and videos
   are. If the dataset moves, change it here and save; it is saved for everyone. The Data list
   warns when a run's folder can't be found.
-- **Sample a Hugging Face dataset** (download icon, bottom left): type the dataset name
-  (`owner/name`), a Hugging Face token if the dataset is gated or private, and a run name.
-  It streams a random sample sized by Check 5 into `results/<run name>/` and shows its
-  progress. The token is used for that download only: it is not saved or logged. Then run
-  the model on it (`sbatch slurm/run_model.sh <run name>`); it appears under **Data** once
-  the model has finished. The dashboard's node needs internet access for this.
+- **Samples** page (Check 5 sample inspection, no model needed): type a Hugging Face dataset
+  (`owner/name`) and the number of samples; the page shows the dataset's size and the Check 5
+  sample size (1% up to 10,000 records, 0.1% above) as a suggestion. **Start sampling**
+  streams the records into `results/<run name>/`; they appear on the page as they arrive,
+  with the log in the **console** beside the form (and in the dashboard job's log). Click a
+  sample to open it large, ← → to move. **Stop** keeps what was sampled so far. The **Sample**
+  list reopens earlier samples. The token box is only for gated or private datasets: the
+  token is used for that download and never saved or logged. To check the sample with the
+  model afterwards: `sbatch slurm/run_model.sh <run name>`. The dashboard's node needs
+  internet access for this.
 - Model names and types come from `configs/models.yaml`, so nothing about the model is fixed
   in the code.
 

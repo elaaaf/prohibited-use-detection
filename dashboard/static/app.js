@@ -38,22 +38,20 @@ const typeLabel = (t) => ({ text: "Text", image: "Image", video: "Video" }[t] ||
 
 // ------------------------------------------------------------ start
 async function init() {
-  setupHF();
+  document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+  setupSamples();
   try {
     S.config = await api("/api/config");
   } catch (e) { showError("Could not load the settings: " + e.message); return; }
-  if (!S.config.folders.length) {
-    showError("No results found. Run the model first (slurm/run_model.sh), then reload this page.");
-    return;
-  }
+  S.hasRuns = S.config.folders.length > 0;
+  if (!S.hasRuns) { setView("samples"); return; }
   S.folder = localStorage.getItem("folder");
   if (!S.config.folders.some((f) => f.name === S.folder)) S.folder = S.config.folders[0].name;
   S.model = localStorage.getItem("model:" + S.folder) || "";
   fillModels();
   setupChooser();
-  document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   setupMenus(); setupFilters(); setupReview(); setupSettings();
-  setView(location.hash === "#review" ? "review" : "overview");
+  setView({ "#review": "review", "#samples": "samples" }[location.hash] || "overview");
   reload();
 }
 
@@ -108,12 +106,15 @@ function renderChooser() {
 }
 
 function setView(v) {
+  if (v !== "samples" && !S.hasRuns) {  // overview and review need model results
+    showError("No model results yet. Look at a sample here, then run the model on it (sbatch slurm/run_model.sh <run name>) to review it.");
+    v = "samples";
+  } else showError("");
   S.view = v;
-  history.replaceState(null, "", v === "review" ? "#review" : "#");
-  $("view-overview").classList.toggle("hidden", v !== "overview");
-  $("view-review").classList.toggle("hidden", v !== "review");
+  history.replaceState(null, "", v === "overview" ? "#" : "#" + v);
+  ["overview", "review", "samples"].forEach((x) => $("view-" + x).classList.toggle("hidden", v !== x));
   document.querySelectorAll(".pill, .rail-btn[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  if (v === "overview") loadOverview(); else renderReview();
+  if (v === "overview") loadOverview(); else if (v === "review") renderReview(); else loadSamples();
 }
 
 async function reload() {
@@ -413,7 +414,8 @@ function setupReview() {
   $("r-approve").onclick = () => save("approve");
   $("r-reject").onclick = () => save("reject");
   document.addEventListener("keydown", (e) => {
-    if (S.view !== "review" || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (S.view !== "review" || !$("sp-zoom").classList.contains("hidden") ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     if (e.key === "ArrowRight") go(S.pos + 1);
     if (e.key === "ArrowLeft") go(S.pos - 1);
   });
@@ -457,49 +459,179 @@ function setupSettings() {
   };
 }
 
-// ------------------------------------------------------------ sample a Hugging Face dataset (Check 5)
-function setupHF() {
-  const close = () => { $("hf").classList.add("hidden"); $("hf-token").value = ""; };  // never keep the token
-  $("open-hf").onclick = () => {
-    if (!setupHF.running) ["hf-log", "hf-err", "hf-next"].forEach((id) => $(id).classList.add("hidden"));
-    $("hf").classList.remove("hidden"); $("hf-dataset").focus();
+// ------------------------------------------------------------ samples (Check 5): stream and inspect
+const SP = { job: null, since: 0, logSince: 0, items: [], folder: "", shown: 0, page: 120, planned: null, zoom: -1, timer: null };
+
+function consoleLine(text, cls) {
+  const c = $("sp-console"), stick = c.scrollTop + c.clientHeight >= c.scrollHeight - 24;
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = text;
+  c.appendChild(line);
+  if (stick) c.scrollTop = c.scrollHeight;
+}
+const spState = (t) => ($("sp-state").textContent = t);
+function spProgress() {
+  const p = SP.planned ? Math.min(100, (100 * SP.items.length) / SP.planned) : 0;
+  $("sp-bar").style.width = p + "%";
+  $("sp-count").textContent = SP.items.length
+    ? `${SP.items.length.toLocaleString()}${SP.job && SP.planned ? " of " + SP.planned.toLocaleString() : ""} sample${SP.items.length === 1 ? "" : "s"}`
+    : "Samples";
+}
+
+function setupSamples() {
+  $("sp-dataset").addEventListener("input", () => {  // suggest a run name from the dataset name
+    if ($("sp-name").dataset.touched) return;
+    $("sp-name").value = $("sp-dataset").value.split("/").pop().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase();
+  });
+  $("sp-name").oninput = () => ($("sp-name").dataset.touched = "1");
+  ["sp-dataset", "sp-config", "sp-split"].forEach((id) => $(id).addEventListener("change", lookupDataset));
+  $("sp-token").addEventListener("change", () => $("sp-dataset").value.trim() && lookupDataset());
+  $("sp-form").onsubmit = (e) => { e.preventDefault(); startSample(); };
+  $("sp-stop").onclick = async () => {
+    if (!SP.job) return;
+    $("sp-stop").disabled = true; consoleLine("> stop requested", "c-me");
+    try { await api("/api/hf_sample/stop?" + qs({ job: SP.job }), { method: "POST" }); } catch (e) { consoleLine(e.message, "c-err"); }
   };
-  $("hf-close").onclick = $("hf-cancel").onclick = close;
-  $("hf-dataset").oninput = () => {  // suggest a run name from the dataset name
-    if ($("hf-name").dataset.touched) return;
-    $("hf-name").value = $("hf-dataset").value.split("/").pop().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").toLowerCase();
+  $("sp-run").onchange = () => { if (!SP.job) showSampleRun($("sp-run").value); };
+  $("sp-more-btn").onclick = () => renderCards(SP.shown + SP.page);
+  $("sp-grid").onclick = (e) => { const c = e.target.closest(".sp-card"); if (c) zoom(Number(c.dataset.k)); };
+  $("sp-z-close").onclick = () => zoom(-1);
+  $("sp-z-prev").onclick = () => zoom(SP.zoom - 1);
+  $("sp-z-next").onclick = () => zoom(SP.zoom + 1);
+  $("sp-zoom").onclick = (e) => { if (e.target === $("sp-zoom")) zoom(-1); };
+  document.addEventListener("keydown", (e) => {
+    if ($("sp-zoom").classList.contains("hidden")) return;
+    if (e.key === "Escape") zoom(-1);
+    if (e.key === "ArrowLeft") zoom(SP.zoom - 1);
+    if (e.key === "ArrowRight") zoom(SP.zoom + 1);
+  });
+  consoleLine("Ready. Give a Hugging Face dataset name and start sampling.");
+}
+
+async function lookupDataset() {
+  const dataset = $("sp-dataset").value.trim();
+  if (!dataset) { $("sp-hint").textContent = ""; return; }
+  $("sp-hint").textContent = "Looking it up…";
+  try {
+    const r = await api("/api/hf_lookup", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataset, token: $("sp-token").value.trim(), config: $("sp-config").value.trim(), split: $("sp-split").value.trim() || "train" }) });
+    $("sp-configs").innerHTML = r.configs.map((c) => `<option value="${esc(c)}">`).join("");
+    if (r.total == null && r.configs.length > 1) {
+      $("sp-hint").textContent = `Several configurations: choose one under More options (${r.configs.slice(0, 6).join(", ")}${r.configs.length > 6 ? ", …" : ""}).`;
+      document.querySelector(".sp-more").open = true;
+    } else if (r.total == null) {
+      $("sp-hint").textContent = "The number of records could not be looked up: give a number of samples.";
+    } else {
+      $("sp-hint").textContent = `${r.total.toLocaleString()} records · Check 5 sample: ${r.check5.toLocaleString()} (${+(r.rate * 100).toFixed(2)}%)`;
+      $("sp-n").placeholder = `Check 5: ${r.check5.toLocaleString()}`;
+    }
+  } catch (e) { $("sp-hint").textContent = e.message; }
+}
+
+async function loadSamples() {
+  let runs = [];
+  try { runs = await api("/api/sample_runs"); } catch (e) { consoleLine(e.message, "c-err"); }
+  const keep = SP.job ? null : (SP.folder || localStorage.getItem("sample") || (runs[0] && runs[0].name));
+  $("sp-run").innerHTML = runs.length ? runs.map((r) => `<option value="${esc(r.name)}">${esc(r.name)}${r.dataset ? " · " + esc(r.dataset) : ""} · ${r.items.toLocaleString()} items</option>`).join("")
+    : `<option value="">No samples yet</option>`;
+  if (!SP.job) {
+    const cur = await api("/api/hf_sample/current").catch(() => ({}));
+    if (cur.job) { attachJob(cur.job, true); return; }  // a sample is being made: show it live
+  }
+  if (keep && runs.some((r) => r.name === keep)) { $("sp-run").value = keep; if (!SP.job) showSampleRun(keep); }
+  else if (!SP.job) { SP.items = []; renderCards(0); spProgress(); }
+}
+
+async function showSampleRun(folder) {
+  if (!folder) return;
+  SP.folder = folder; localStorage.setItem("sample", folder);
+  try {
+    const r = await api("/api/sample_items?" + qs({ folder }));
+    SP.items = r.items; SP.planned = null;
+    $("sp-desc").textContent = r.info.check5_method || (r.info.csv ? `From ${r.info.csv}` : "");
+  } catch (e) { SP.items = []; consoleLine(e.message, "c-err"); }
+  $("sp-bar").style.width = "0"; spProgress(); renderCards(SP.page);
+}
+
+async function startSample() {
+  const body = {
+    name: $("sp-name").value.trim(), dataset: $("sp-dataset").value.trim(), token: $("sp-token").value.trim(),
+    config: $("sp-config").value.trim(), split: $("sp-split").value.trim() || "train", column: $("sp-column").value.trim(),
+    n: Number($("sp-n").value) || 0, method: $("sp-method").value,
   };
-  $("hf-name").oninput = () => ($("hf-name").dataset.touched = "1");
-  $("hf-form").onsubmit = async (e) => {
-    e.preventDefault();
-    if (setupHF.running) return;
-    const body = {
-      name: $("hf-name").value.trim(), dataset: $("hf-dataset").value.trim(), token: $("hf-token").value.trim(),
-      config: $("hf-config").value.trim(), split: $("hf-split").value.trim() || "train", column: $("hf-column").value.trim(),
-      n: Number($("hf-n").value) || 0, method: $("hf-method").value,
-    };
-    $("hf-err").classList.add("hidden"); $("hf-next").classList.add("hidden");
-    $("hf-log").textContent = "Starting…"; $("hf-log").classList.remove("hidden");
-    let job;
-    try {
-      job = (await api("/api/hf_sample", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).job;
-    } catch (err) { $("hf-log").classList.add("hidden"); $("hf-err").textContent = err.message; $("hf-err").classList.remove("hidden"); return; }
-    $("hf-token").value = "";
-    setupHF.running = true; $("hf-start").disabled = true; $("hf-start").textContent = "Sampling…";
-    const poll = async () => {
-      let st;
-      try { st = await api("/api/hf_sample/status?" + qs({ job })); } catch (err) { st = { state: "failed", log: [], error: err.message }; }
-      if (st.log.length) { $("hf-log").textContent = st.log.join("\n"); $("hf-log").scrollTop = $("hf-log").scrollHeight; }
-      if (st.state === "running") { setTimeout(poll, 1500); return; }
-      setupHF.running = false; $("hf-start").disabled = false; $("hf-start").textContent = "Start sampling";
-      if (st.state === "failed") { $("hf-err").textContent = st.error; $("hf-err").classList.remove("hidden"); return; }
-      const r = st.result;
-      $("hf-next").innerHTML = `<b>Done:</b> ${r.items.toLocaleString()} ${esc(r.modality)} items in <code>results/${esc(r.folder)}</code>.
-        Next, on Ibex, run the model: <code>sbatch slurm/run_model.sh ${esc(r.folder)}</code>. The run appears under <b>Data</b> once it has finished.`;
-      $("hf-next").classList.remove("hidden"); toast("Sample ready");
-    };
-    poll();
-  };
+  consoleLine(`> sample ${body.dataset} → results/${body.name}  (${body.n ? body.n + " samples" : "Check 5 size"}, ${body.method})`, "c-me");
+  try {
+    const r = await api("/api/hf_sample", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    $("sp-token").value = "";  // never keep the token in the page
+    attachJob(r.job, false);
+  } catch (e) { consoleLine(e.message, "c-err"); }
+}
+
+function attachJob(job, resumed) {
+  Object.assign(SP, { job, since: 0, logSince: 0, items: [], planned: null, shown: 0 });
+  $("sp-grid").innerHTML = ""; $("sp-desc").textContent = "";
+  if (resumed) consoleLine("> picking up the sample that is being made", "c-me");
+  $("sp-start").disabled = true; $("sp-start").textContent = "Sampling…"; $("sp-stop").disabled = false;
+  spState("running"); spProgress(); pollJob();
+}
+
+async function pollJob() {
+  clearTimeout(SP.timer);
+  let st;
+  try { st = await api("/api/hf_sample/status?" + qs({ job: SP.job, since: SP.since, log_since: SP.logSince })); }
+  catch (e) { st = { state: "failed", error: e.message, items: [], log: [], n_items: SP.since, n_log: SP.logSince }; }
+  st.log.forEach((l) => consoleLine(l, /^Failed|^\s*skipped/.test(l) ? "c-err" : ""));
+  SP.logSince = st.n_log; SP.since = st.n_items; SP.planned = st.planned || SP.planned;
+  if (st.name) { SP.folder = st.name; }
+  if (st.items.length) {
+    SP.items.push(...st.items);
+    if (SP.shown < SP.page) renderCards(SP.page, true); else $("sp-more-btn").classList.remove("hidden");
+  }
+  spProgress();
+  if (st.state === "running") { SP.timer = setTimeout(pollJob, 1000); return; }
+  SP.job = null;
+  $("sp-start").disabled = false; $("sp-start").textContent = "Start sampling"; $("sp-stop").disabled = true;
+  if (st.state === "failed") { spState("failed"); if (!st.log.some((l) => l.startsWith("Failed"))) consoleLine("Failed: " + st.error, "c-err"); return; }
+  spState(st.result.stopped ? "stopped" : "done");
+  $("sp-desc").textContent = st.result.method;
+  consoleLine(`> done: ${st.result.items} samples in results/${st.result.folder}. To run the model on them: sbatch slurm/run_model.sh ${st.result.folder}`, "c-me");
+  localStorage.setItem("sample", st.result.folder);
+  loadSamples();
+}
+
+function renderCards(upto, live) {
+  const grid = $("sp-grid"), from = live ? grid.children.length : 0;
+  if (!live) grid.innerHTML = "";
+  SP.shown = Math.min(upto, SP.items.length);
+  const media = (it, t) => "/api/media?" + qs({ folder: SP.folder, file: it.content, type: t });
+  const html = SP.items.slice(from, SP.shown).map((it, j) => {
+    const k = from + j;
+    const body = it.type === "image" ? `<img loading="lazy" alt="" src="${media(it, "image")}">`
+      : it.type === "video" ? `<video preload="metadata" muted src="${media(it, "video")}"></video>`
+      : `<div class="sp-text">${esc(it.content.slice(0, 700))}</div>`;
+    return `<div class="sp-card${live ? " new" : ""}" data-k="${k}" title="Click to open">${body}
+      <div class="sp-meta"><span>${esc(it.id)}</span><span>${esc(typeLabel(it.type))}${it.label ? " · " + esc(it.label) : ""}</span></div></div>`;
+  }).join("");
+  grid.insertAdjacentHTML("beforeend", html);
+  if (!SP.items.length && !SP.job) grid.innerHTML = `<p class="mini">No samples to show yet.</p>`;
+  $("sp-more-btn").classList.toggle("hidden", SP.shown >= SP.items.length);
+  $("sp-more-btn").textContent = `Show more (${(SP.items.length - SP.shown).toLocaleString()} left)`;
+}
+
+function zoom(k) {
+  if (k < 0 || k >= SP.items.length) { if (k === -1) { $("sp-zoom").classList.add("hidden"); SP.zoom = -1; $("sp-z-body").innerHTML = ""; } return; }
+  SP.zoom = k;
+  const it = SP.items[k], b = $("sp-z-body");
+  const media = (t) => "/api/media?" + qs({ folder: SP.folder, file: it.content, type: t });
+  $("sp-z-id").textContent = it.id;
+  $("sp-z-src").textContent = `${typeLabel(it.type)} · sample ${k + 1} of ${SP.items.length}${it.source ? " · " + it.source : ""}${it.label ? " · label " + it.label : ""}`;
+  b.classList.toggle("media", it.type !== "text");
+  b.innerHTML = it.type === "image" ? `<img alt="" src="${media("image")}">`
+    : it.type === "video" ? `<video controls autoplay muted src="${media("video")}"></video>`
+    : `<div class="text">${esc(it.content)}${it.cut ? "\n\n[shortened: the full text is in items.csv]" : ""}</div>`;
+  $("sp-z-prev").disabled = k === 0; $("sp-z-next").disabled = k >= SP.items.length - 1;
+  $("sp-zoom").classList.remove("hidden");
 }
 
 init();

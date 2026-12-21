@@ -139,10 +139,30 @@ def as_text(value):
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def lookup(dataset, config=None, split="train", token=None):
+    """What the form shows before sampling: the configurations, the number of records and the Check 5 size."""
+    from datasets import get_dataset_config_names
+    token = token or os.environ.get("HF_TOKEN") or None
+    try:
+        configs = get_dataset_config_names(dataset, token=token)
+    except Exception as e:
+        raise PrepareError(f"cannot open '{dataset}' on Hugging Face (check the name, and the token "
+                           f"for a gated or private dataset): {e}") from None
+    if config is None and len(configs) > 1:
+        return {"configs": configs, "total": None, "check5": None, "rate": None}
+    total = total_records(dataset, config, split, token)
+    rate = check5_rate(total) if total else None
+    return {"configs": configs, "total": total, "rate": rate,
+            "check5": max(1, math.ceil(total * rate)) if total else None}
+
+
 def prepare(name, dataset, config=None, split="train", column=None, id_col=None, label_col=None,
-            category_col=None, n=0, rate=None, total=None, seed=11, method="exact", token=None, log=print):
+            category_col=None, n=0, rate=None, total=None, seed=11, method="exact", token=None, log=print,
+            on_item=None, should_stop=None, on_plan=None):
     """Stream a Check 5 sample of a Hugging Face dataset into results/<name>/. Returns a short summary.
 
+    on_item(row) is called for every saved record, as it arrives (the dashboard shows it straight away);
+    should_stop() is checked between records, to stop early and keep what was sampled.
     The token is only used for this download: it is never written to disk or printed.
     """
     if not re.fullmatch(r"[A-Za-z0-9_]+", name or ""):
@@ -195,6 +215,8 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
             raise PrepareError(f"column '{c}' not found; the columns are: {', '.join(ds.features)}")
     ds = ds.select_columns([c for c in dict.fromkeys([column, id_col, label_col, category_col]) if c])
     log(f"Column: {column} ({modality}).  Sample: {k:,} records, {rate_text}, method {method}")
+    if on_plan:
+        on_plan(k)
 
     if method == "exact":
         if not total:
@@ -210,8 +232,16 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
     out_dir = ROOT / "results" / name
     media_dir = out_dir / "media"
     (media_dir / f"{modality}s" if modality != "text" else media_dir).mkdir(parents=True, exist_ok=True)
-    rows, skipped = [], 0
+    out = out_dir / "items.csv"
+    info = {"hf_dataset": dataset, "hf_config": config, "hf_split": split, "hf_column": column,
+            "total_records": total, "planned": k}
+    write_info(out_dir, csv=out.resolve(), root=media_dir.resolve(), extra=info)  # now, so media can be shown while sampling
+    rows, skipped, stopped = [], 0, False
     for i, rec in stream:
+        if should_stop and should_stop():
+            stopped = True
+            log("Stopped: keeping the records sampled so far")
+            break
         item_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(rec[id_col])) if id_col else f"rec{i:09d}"
         try:
             content = save_media(rec[column], modality, item_id, media_dir) if modality != "text" else as_text(rec[column])
@@ -227,6 +257,8 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
         row["source"] = f"{dataset}:{split}#{i}"
         row["part"] = "check 5 sample"
         rows.append(row)
+        if on_item:
+            on_item(row)
         if len(rows) % 50 == 0:
             log(f"  {len(rows):,} / {k:,}")
         if stop(i):
@@ -234,19 +266,18 @@ def prepare(name, dataset, config=None, split="train", column=None, id_col=None,
 
     if not rows:
         raise PrepareError("no records were sampled")
-    out = out_dir / "items.csv"
     pd.DataFrame(rows).to_csv(out, index=False)
     method_text = (f"{len(rows):,} records sampled at random (seed {seed}) from {dataset}"
                    + (f" [{config}]" if config else "") + f", split {split}"
                    + (f" ({total:,} records)" if total else "") + f": {rate_text}; "
                    + ("uniform random sample, streamed" if method == "exact"
-                      else "streamed with a 10,000-record shuffle buffer (approximate random sample)"))
-    write_info(out_dir, csv=out.resolve(), root=media_dir.resolve(), extra={
-        "hf_dataset": dataset, "hf_config": config, "hf_split": split, "hf_column": column,
-        "total_records": total, "sampled": len(rows), "check5_method": method_text})
+                      else "streamed with a 10,000-record shuffle buffer (approximate random sample)")
+                   + (f"; stopped early, {len(rows):,} of {k:,} planned" if stopped else ""))
+    write_info(out_dir, extra={**info, "sampled": len(rows), "check5_method": method_text})
     log(f"Saved {len(rows):,} items -> {out.relative_to(ROOT)}" + (f"  ({skipped} skipped)" if skipped else ""))
     log(f"Method (for the Check 5 note): {method_text}")
-    return {"folder": name, "items": len(rows), "skipped": skipped, "modality": modality, "method": method_text}
+    return {"folder": name, "items": len(rows), "planned": k, "skipped": skipped, "stopped": stopped,
+            "modality": modality, "method": method_text}
 
 
 def main():
